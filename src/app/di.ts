@@ -524,15 +524,31 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
 
     // 2) Carrega cena persistida (só autenticados chegam aqui)
-    try {
-      const saved = await repo.loadScene();
-      if (saved && Array.isArray(saved.objects) && saved.objects.length > 0) {
-        world.loadSnapshot(saved);
-      } else {
+    //    Quando há conta do app logada, a nuvem tem prioridade sobre o cache local/demo.
+    let loadedFromCloud = false;
+    if (appSession) {
+      try {
+        const remote = await auth.getRemoteScene();
+        if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {
+          world.loadSnapshot(remote);
+          await repo.saveScene(world.toSnapshot()).catch(() => {});
+          loadedFromCloud = true;
+        }
+      } catch {
+        // segue para o fallback local
+      }
+    }
+    if (!loadedFromCloud) {
+      try {
+        const saved = await repo.loadScene();
+        if (saved && Array.isArray(saved.objects) && saved.objects.length > 0) {
+          world.loadSnapshot(saved);
+        } else {
+          seedDemoScene(world);
+        }
+      } catch {
         seedDemoScene(world);
       }
-    } catch {
-      seedDemoScene(world);
     }
     // Muro abaixo e persistência religada: a partir daqui a cena pode ser salva
     persistLocked = false;
@@ -1890,13 +1906,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       // sobe nem desce da nuvem senão o PUT apagaria a cena da conta.
       if (persistLocked) return;
       const remote = await auth.getRemoteScene();
-      if (persistLocked) return; // saiu do sistema no meio do fetch
+      if (persistLocked || forceWall) return; // saiu do sistema no meio do fetch
       if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {
         world.loadSnapshot(remote);
         await repo.saveScene(world.toSnapshot()).catch(() => {});
         overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
       } else {
         const snap = world.toSnapshot();
+        // Não sobrescrever a nuvem se a cena atual estiver vazia (ex.: muro ainda descendo)
+        if (snap.objects.length === 0) return;
         const ok = await auth.putRemoteScene(snap);
         if (ok) overlay.toast(t('toast.cloudUploaded', { n: snap.objects.length }));
         else console.warn('sync inicial na nuvem falhou (segue em modo local)');
