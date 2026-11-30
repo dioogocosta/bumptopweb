@@ -426,6 +426,31 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           taigaName: me?.fullName || me?.username || null,
         });
       },
+      cloudSync: auth.current()
+        ? {
+            checkCloud: async () => {
+              const remote = await auth.getRemoteScene();
+              if (!remote) return { ok: true, objects: 0, notes: 0, boxes: 0 };
+              const notes = remote.objects.filter(
+                (o) => typeof o.meta?.noteText === 'string',
+              ).length;
+              return {
+                ok: true,
+                objects: remote.objects.length,
+                notes,
+                boxes: remote.boxes?.length ?? 0,
+              };
+            },
+            saveNow: async () => {
+              const snap = world.toSnapshot();
+              const notes = snap.objects.filter(
+                (o) => typeof o.meta?.noteText === 'string',
+              ).length;
+              const ok = await auth.putRemoteScene(snap);
+              return { ok, objects: snap.objects.length, notes };
+            },
+          }
+        : undefined,
     });
   }
 
@@ -533,9 +558,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           world.loadSnapshot(remote);
           await repo.saveScene(world.toSnapshot()).catch(() => {});
           loadedFromCloud = true;
+          overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
+        } else {
+          overlay.toast(t('toast.cloudEmpty'));
         }
       } catch {
-        // segue para o fallback local
+        overlay.toast(t('toast.cloudCheckFailed'));
       }
     }
     if (!loadedFromCloud) {
@@ -1913,8 +1941,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
       } else {
         const snap = world.toSnapshot();
-        // Não sobrescrever a nuvem se a cena atual estiver vazia (ex.: muro ainda descendo)
-        if (snap.objects.length === 0) return;
+        // Não sobrescrever a nuvem se a cena atual estiver vazia ou for apenas a cena demo padrão
+        if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return;
         const ok = await auth.putRemoteScene(snap);
         if (ok) overlay.toast(t('toast.cloudUploaded', { n: snap.objects.length }));
         else console.warn('sync inicial na nuvem falhou (segue em modo local)');
@@ -1943,10 +1971,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     cloudSyncTimer = window.setTimeout(() => {
       cloudSyncTimer = 0;
       if (persistLocked) return; // logout entre agendar e disparar
+      const snap = world.toSnapshot();
+      if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return;
       void auth
-        .putRemoteScene(world.toSnapshot())
+        .putRemoteScene(snap)
         .then((ok) => {
-          if (!ok) console.warn('sync na nuvem falhou (seguindo em modo local)');
+          if (!ok) {
+            console.warn('sync na nuvem falhou (seguindo em modo local)');
+            overlay.toast(t('ui.profile.cloudSavedErr'));
+          }
         });
     }, 3000);
   };
@@ -2466,6 +2499,28 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       buildingView.dispose();
     },
   };
+}
+
+const DEMO_SEED_LABELS = new Set([
+  'relatorio.pdf',
+  'foto.jpg',
+  'notas.txt',
+  'planilha.xlsx',
+  'apresentacao.pptx',
+  'codigo.zip',
+  'Minha Pasta',
+]);
+
+function isDemoSeedSnapshot(snap: ReturnType<World['toSnapshot']>): boolean {
+  if (snap.objects.length === 0 || snap.objects.length > DEMO_SEED_LABELS.size) return false;
+  if (snap.boxes && snap.boxes.some((b) => b.id !== 'box-default')) return false;
+  return snap.objects.every(
+    (o) =>
+      !o.meta?.noteText &&
+      !o.meta?.fsPath &&
+      typeof o.label === 'string' &&
+      DEMO_SEED_LABELS.has(o.label),
+  );
 }
 
 /** Cenário de demonstração: cards finos deitados na mesa com ícone e rótulo. */

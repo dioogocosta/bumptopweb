@@ -2106,6 +2106,10 @@ export class DomOverlay implements IOverlay {
     onConnectTaiga?: (user: string, pass: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
     onAppAuth?: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
     loadTronHistory?: () => Promise<TronMatchHistoryResponse | null>;
+    cloudSync?: {
+      checkCloud: () => Promise<{ ok: boolean; objects: number; notes: number; boxes: number }>;
+      saveNow: () => Promise<{ ok: boolean; objects: number; notes: number }>;
+    };
   }): void {
     const existing = this.root.querySelector('.user-profile-modal');
     if (existing) existing.remove();
@@ -2231,6 +2235,64 @@ export class DomOverlay implements IOverlay {
 
     // Seção de Trocar Senha ou Fazer Login
     if (spec.isAuth || spec.taigaConnected) {
+      // 0. Status da Nuvem (verificação de notas gravadas)
+      if (spec.cloudSync) {
+        const cloudSec = document.createElement('div');
+        cloudSec.className = 'user-profile-section user-profile-cloud-box';
+        const cloudTitle = document.createElement('div');
+        cloudTitle.className = 'user-profile-cloud-title';
+        cloudTitle.textContent = `☁️ ${t('ui.profile.cloudTitle')}`;
+        const cloudStatus = document.createElement('div');
+        cloudStatus.className = 'user-profile-cloud-status';
+        cloudStatus.textContent = t('ui.profile.cloudChecking');
+
+        const cloudActions = document.createElement('div');
+        cloudActions.className = 'user-profile-cloud-actions';
+        const verifyBtn = document.createElement('button');
+        verifyBtn.type = 'button';
+        verifyBtn.className = 'user-profile-btn-outline';
+        verifyBtn.textContent = t('ui.profile.cloudVerifyBtn');
+        const saveNowBtn = document.createElement('button');
+        saveNowBtn.type = 'button';
+        saveNowBtn.className = 'user-profile-btn-outline';
+        saveNowBtn.textContent = t('ui.profile.cloudSaveBtn');
+
+        const runCheck = async () => {
+          verifyBtn.disabled = true;
+          cloudStatus.textContent = t('ui.profile.cloudChecking');
+          try {
+            const st = await spec.cloudSync!.checkCloud();
+            cloudStatus.textContent = st.ok
+              ? t('ui.profile.cloudSummary', {
+                  objects: st.objects,
+                  notes: st.notes,
+                  boxes: st.boxes,
+                })
+              : t('ui.profile.cloudUnavailable');
+          } finally {
+            verifyBtn.disabled = false;
+          }
+        };
+
+        verifyBtn.addEventListener('click', () => {
+          void runCheck();
+        });
+        saveNowBtn.addEventListener('click', () => {
+          saveNowBtn.disabled = true;
+          void spec.cloudSync!.saveNow().then((res) => {
+            saveNowBtn.disabled = false;
+            cloudStatus.textContent = res.ok
+              ? t('ui.profile.cloudSavedOk', { objects: res.objects, notes: res.notes })
+              : t('ui.profile.cloudSavedErr');
+          });
+        });
+
+        cloudActions.append(verifyBtn, saveNowBtn);
+        cloudSec.append(cloudTitle, cloudStatus, cloudActions);
+        card.appendChild(cloudSec);
+        void runCheck();
+      }
+
       // 1. Seção Trocar Senha
       const passSec = document.createElement('div');
       passSec.className = 'user-profile-section';

@@ -95,6 +95,14 @@ export async function ensureSchema(db: D1Like): Promise<void> {
       user_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
   ).run();
   await db.prepare(
+    `CREATE TABLE IF NOT EXISTS scenes_backups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      saved_at INTEGER NOT NULL
+    )`,
+  ).run();
+  await db.prepare(
     `CREATE TABLE IF NOT EXISTS tron_scores (
       user_id TEXT PRIMARY KEY,
       nickname TEXT NOT NULL,

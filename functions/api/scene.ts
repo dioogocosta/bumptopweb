@@ -45,6 +45,18 @@ export const onRequestPut = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     const payload = JSON.stringify(scene);
     if (payload.length > MAX_PAYLOAD) return json({ error: 'AUTH_TOO_LARGE' }, 413);
 
+    const prev = await db
+      .prepare(`SELECT payload FROM scenes WHERE user_id = ?`)
+      .bind(user.userId)
+      .first<{ payload: string }>();
+    if (prev && prev.payload && prev.payload !== payload) {
+      await db
+        .prepare(`INSERT INTO scenes_backups (user_id, payload, saved_at) VALUES (?, ?, ?)`)
+        .bind(user.userId, prev.payload, Date.now())
+        .run()
+        .catch(() => {});
+    }
+
     await db
       .prepare(
         `INSERT INTO scenes (user_id, payload, updated_at) VALUES (?, ?, ?)
