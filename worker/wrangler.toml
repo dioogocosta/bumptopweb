@@ -1,0 +1,31 @@
+name = "bumptop-push-worker"
+main = "src/index.ts"
+compatibility_date = "2026-11-29"
+
+# Chave pública VAPID entregue ao browser (ele usa para assinar a subscription).
+# Gerar de verdade em produção com: npx wrangler secret put VAPID_PRIVATE_KEY
+# e derivar a pública, ou gerar par via @mmmike/web-push/generateVapidKeys.
+[vars]
+VAPID_PUBLIC_KEY = "BIi7aOdVkfSVdJRFrDvsKnC1pDYfBn-6Sg4dOha0ifD02gv8cJTbHTh8tn8ggiwC_Y88tiMeihPINCjz1sr9Q30"
+
+# Chave privada VAPID (SEGREDO — nunca commitar). O dono define via:
+#   npx wrangler secret put VAPID_PRIVATE_KEY
+#   npx wrangler secret put VAPID_SUBJECT   (mailto: ou https://)
+[secrets]
+VAPID_PRIVATE_KEY = ""
+VAPID_SUBJECT = ""
+
+# KV que armazena as push subscriptions dos usuários.
+# Criar o namespace em produção com:
+#   npx wrangler kv:namespace create "PUSH_SUBSCRIPTIONS"
+# e copiar o ID de produção para [kv_namespaces.binding = "PUSH_SUBSCRIPTIONS"] abaixo.
+[[kv_namespaces]]
+binding = "PUSH_SUBSCRIPTIONS"
+id = ""
+
+# Cron: dispara a cada 5 minutos para enviar lembretes vencidos.
+[[triggers]]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true

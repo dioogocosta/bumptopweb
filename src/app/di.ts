@@ -42,6 +42,7 @@ import { OpfsFileSystem } from '@fs/opfsFs';
 import { iconForExt } from '@fs/fileIcons';
 import { FileService } from './fileService';
 import { BuildingView } from '../building/BuildingView';
+import { registerReminderPush, unregisterReminderPush } from '../pwa/pushClient';
 
 export interface AppContext {
   world: World;
@@ -778,6 +779,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   /** Remove o objeto do banco logo após apagá-lo do mundo (ex.: nota esvaziada). */
   const forgetObject = (id: string) => {
     repo.deleteObject(id).catch(() => {});
+    void unregisterReminderPush(id);
   };
 
   /** PR12 — abre o EDITOR RICO da nota (modal grande estilo Keep) e salva. */
@@ -819,6 +821,20 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         // 1º lembrete → pede permissão de notificação (push)
         if (draft.reminder !== null && 'Notification' in window && Notification.permission === 'default') {
           void Notification.requestPermission().catch(() => {});
+        }
+        // 1º lembrete com permissão de notificação concedida → inscreve push
+        // real, que dispara mesmo com o app fechado (Worker + Cron Trigger).
+        if (
+          draft.reminder !== null &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          void registerReminderPush({
+            noteId: id,
+            noteTitle: draft.title,
+            noteText: draft.text,
+            reminderAt: draft.reminder,
+          });
         }
         persistObject(id);
         if (isNew) overlay.toast(t('toast.noteCreated'));
