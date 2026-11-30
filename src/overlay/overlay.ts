@@ -28,6 +28,8 @@ import type {
   PileHaloData,
   ScrubStripData,
 } from '@core/ports/index';
+import { renderTronRankingBox, type TronRankingResponse } from '../game/tronRanking';
+import type { TronMatchHistoryResponse, TronOnlineRoom } from '../game/tronMultiplayer';
 
 // -------------------------------------------------------------------------
 // PR16 — colar com formatação: HTML da área de transferência → markdown-lite
@@ -513,6 +515,24 @@ export class DomOverlay implements IOverlay {
       this.root.dispatchEvent(new CustomEvent('viewswitch', { detail: { mode: next }, bubbles: true }));
     });
     zoomWrap.appendChild(this.viewSwitchBtn);
+
+    // TRON Light Cycles — botão "Modo Game" no HUD (visível no ambiente dos prédios e caixas)
+    const gameModeBtn = document.createElement('button');
+    gameModeBtn.type = 'button';
+    gameModeBtn.className = 'game-mode-btn';
+    gameModeBtn.title = t('ui.gameMode');
+    gameModeBtn.setAttribute('aria-label', t('ui.gameMode'));
+    gameModeBtn.innerHTML =
+      `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+      `<rect x="2" y="6" width="20" height="12" rx="4"/>` +
+      `<path d="M6 12h4M8 10v4"/>` +
+      `<circle cx="15.5" cy="11" r="1" fill="currentColor"/>` +
+      `<circle cx="18" cy="13" r="1" fill="currentColor"/>` +
+      `</svg>`;
+    gameModeBtn.addEventListener('click', () => {
+      this.root.dispatchEvent(new CustomEvent('gamemode', { bubbles: true }));
+    });
+    zoomWrap.appendChild(gameModeBtn);
 
     this.root.appendChild(zoomWrap);
 
@@ -2085,6 +2105,11 @@ export class DomOverlay implements IOverlay {
     onSignOut?: () => void;
     onConnectTaiga?: (user: string, pass: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
     onAppAuth?: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+    loadTronHistory?: () => Promise<TronMatchHistoryResponse | null>;
+    cloudSync?: {
+      checkCloud: () => Promise<{ ok: boolean; objects: number; notes: number; boxes: number }>;
+      saveNow: () => Promise<{ ok: boolean; objects: number; notes: number }>;
+    };
   }): void {
     const existing = this.root.querySelector('.user-profile-modal');
     if (existing) existing.remove();
@@ -2210,6 +2235,64 @@ export class DomOverlay implements IOverlay {
 
     // Seção de Trocar Senha ou Fazer Login
     if (spec.isAuth || spec.taigaConnected) {
+      // 0. Status da Nuvem (verificação de notas gravadas)
+      if (spec.cloudSync) {
+        const cloudSec = document.createElement('div');
+        cloudSec.className = 'user-profile-section user-profile-cloud-box';
+        const cloudTitle = document.createElement('div');
+        cloudTitle.className = 'user-profile-cloud-title';
+        cloudTitle.textContent = `☁️ ${t('ui.profile.cloudTitle')}`;
+        const cloudStatus = document.createElement('div');
+        cloudStatus.className = 'user-profile-cloud-status';
+        cloudStatus.textContent = t('ui.profile.cloudChecking');
+
+        const cloudActions = document.createElement('div');
+        cloudActions.className = 'user-profile-cloud-actions';
+        const verifyBtn = document.createElement('button');
+        verifyBtn.type = 'button';
+        verifyBtn.className = 'user-profile-btn-outline';
+        verifyBtn.textContent = t('ui.profile.cloudVerifyBtn');
+        const saveNowBtn = document.createElement('button');
+        saveNowBtn.type = 'button';
+        saveNowBtn.className = 'user-profile-btn-outline';
+        saveNowBtn.textContent = t('ui.profile.cloudSaveBtn');
+
+        const runCheck = async () => {
+          verifyBtn.disabled = true;
+          cloudStatus.textContent = t('ui.profile.cloudChecking');
+          try {
+            const st = await spec.cloudSync!.checkCloud();
+            cloudStatus.textContent = st.ok
+              ? t('ui.profile.cloudSummary', {
+                  objects: st.objects,
+                  notes: st.notes,
+                  boxes: st.boxes,
+                })
+              : t('ui.profile.cloudUnavailable');
+          } finally {
+            verifyBtn.disabled = false;
+          }
+        };
+
+        verifyBtn.addEventListener('click', () => {
+          void runCheck();
+        });
+        saveNowBtn.addEventListener('click', () => {
+          saveNowBtn.disabled = true;
+          void spec.cloudSync!.saveNow().then((res) => {
+            saveNowBtn.disabled = false;
+            cloudStatus.textContent = res.ok
+              ? t('ui.profile.cloudSavedOk', { objects: res.objects, notes: res.notes })
+              : t('ui.profile.cloudSavedErr');
+          });
+        });
+
+        cloudActions.append(verifyBtn, saveNowBtn);
+        cloudSec.append(cloudTitle, cloudStatus, cloudActions);
+        card.appendChild(cloudSec);
+        void runCheck();
+      }
+
       // 1. Seção Trocar Senha
       const passSec = document.createElement('div');
       passSec.className = 'user-profile-section';
@@ -2526,6 +2609,56 @@ export class DomOverlay implements IOverlay {
           taigaBtn.disabled = false;
           taigaBtn.textContent = t('ui.taiga.testAndAuth');
         }
+      });
+    }
+
+    if (spec.isAuth && spec.loadTronHistory) {
+      const histBox = document.createElement('div');
+      histBox.className = 'profile-tron-history';
+      const hTitle = document.createElement('div');
+      hTitle.className = 'tron-ranking-title';
+      hTitle.textContent = `🏆 ${t('ui.tron.historyTitle')}`;
+      const hBody = document.createElement('div');
+      hBody.className = 'tron-ranking-empty';
+      hBody.textContent = '...';
+      histBox.append(hTitle, hBody);
+      card.appendChild(histBox);
+
+      void spec.loadTronHistory().then((data) => {
+        hBody.textContent = '';
+        if (!data || data.history.length === 0) {
+          hBody.className = 'tron-ranking-empty';
+          hBody.textContent = t('ui.tron.historyEmpty');
+          return;
+        }
+        hBody.className = '';
+        const summary = document.createElement('div');
+        summary.className = 'tron-ranking-me-best';
+        summary.textContent = t('ui.tron.historySummary', {
+          wins: data.totalWins,
+          total: data.totalMatches,
+        });
+        hBody.appendChild(summary);
+
+        const list = document.createElement('div');
+        list.className = 'tron-ranking-table';
+        for (const h of data.history.slice(0, 10)) {
+          const row = document.createElement('div');
+          row.className = h.isWinner ? 'tron-ranking-row me' : 'tron-ranking-row';
+          const dtStr = new Date(h.playedAt).toLocaleString('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          row.innerHTML =
+            `<span>${h.placement}º/${h.totalPlayers}</span>` +
+            `<span class="tron-ranking-nick">${dtStr}</span>` +
+            `<span>${h.isWinner ? '🏆' : ''}</span>` +
+            `<span class="tron-ranking-score">${h.score} pts</span>`;
+          list.appendChild(row);
+        }
+        hBody.appendChild(list);
       });
     }
 
@@ -2962,6 +3095,556 @@ export class DomOverlay implements IOverlay {
       cleanup();
     });
     footer.appendChild(closeBtn2);
+    card.appendChild(footer);
+
+    m.appendChild(card);
+    this.root.appendChild(m);
+  }
+
+  /** TRON — Game Grid (4 quadrantes) + 1P / 2P Local / Multiplayer Online + Nickname & Ranking. */
+  showTronGameGridModal(
+    onStart: (
+      color: 'blue' | 'red',
+      nickname?: string,
+      mode?: 'solo' | 'local2p' | 'online',
+      splitOrientation?: 'vertical' | 'horizontal',
+      onlineRoom?: TronOnlineRoom,
+    ) => void,
+    opts?: {
+      isLoggedIn: boolean;
+      initialNickname?: string;
+      taigaBoxes?: Array<{ id: string; name: string; taigaProject: string }>;
+      loadRanking?: () => Promise<TronRankingResponse | null>;
+      onSaveNickname?: (nickname: string) => Promise<TronRankingResponse | null>;
+      onCreateOnlineRoom?: (p: {
+        nickname: string;
+        maxPlayers: number;
+        taigaProject?: string | null;
+        taigaBoxName?: string | null;
+      }) => Promise<TronOnlineRoom | null>;
+      onJoinOnlineRoom?: (p: {
+        code: string;
+        nickname: string;
+      }) => Promise<{ room?: TronOnlineRoom; error?: string }>;
+      onPollOnlineRoom?: (code: string) => Promise<TronOnlineRoom | null>;
+      onStartOnlineRoom?: (code: string) => Promise<TronOnlineRoom | null>;
+    },
+  ): void {
+    const existing = this.root.querySelector('.tron-grid-modal');
+    if (existing) existing.remove();
+
+    let selectedColor: 'blue' | 'red' = 'blue';
+    let selectedMode: 'solo' | 'local2p' | 'online' = 'solo';
+    let selectedSplit: 'vertical' | 'horizontal' = 'vertical';
+    let nickInput: HTMLInputElement | null = null;
+    let onNickIn: HTMLInputElement | null = null;
+    let soloRankingBox: HTMLElement | null = null;
+    let pollTimer = 0;
+
+    const createNickEditor = (assignInput: (el: HTMLInputElement) => void) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'tron-nick-wrap';
+      const lbl = document.createElement('label');
+      lbl.className = 'tron-pick-label';
+      lbl.textContent = t('ui.tron.nicknameLabel');
+      const row = document.createElement('div');
+      row.className = 'tron-nick-row';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 20;
+      input.className = 'tron-nick-input';
+      input.placeholder = t('ui.tron.nicknamePh');
+      input.value = opts?.initialNickname ?? '';
+      assignInput(input);
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'tron-nick-save-btn';
+      saveBtn.textContent = t('ui.tron.nicknameSave');
+
+      const status = document.createElement('div');
+      status.className = 'tron-nick-status';
+
+      const handleSave = async () => {
+        const clean = input.value.trim();
+        if (clean.length < 2) {
+          status.className = 'tron-nick-status err';
+          status.textContent = t('ui.tron.nicknameTooShort');
+          return;
+        }
+        if (nickInput && nickInput !== input) nickInput.value = clean;
+        if (onNickIn && onNickIn !== input) onNickIn.value = clean;
+        saveBtn.disabled = true;
+        status.className = 'tron-nick-status';
+        status.textContent = '...';
+        try {
+          const data = opts?.onSaveNickname ? await opts.onSaveNickname(clean) : null;
+          if (soloRankingBox && data) renderTronRankingBox(soloRankingBox, data);
+          status.className = 'tron-nick-status ok';
+          status.textContent = t('ui.tron.nicknameSaved');
+        } finally {
+          saveBtn.disabled = false;
+        }
+      };
+
+      saveBtn.addEventListener('click', () => {
+        void handleSave();
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          void handleSave();
+        }
+      });
+
+      row.append(input, saveBtn);
+      wrap.append(lbl, row, status);
+      return { wrap, input };
+    };
+    const isDesktop =
+      typeof window !== 'undefined' &&
+      !window.matchMedia('(pointer: coarse)').matches &&
+      window.innerWidth > 768;
+
+    const m = document.createElement('div');
+    m.className = 'tron-grid-modal';
+    m.style.pointerEvents = 'auto';
+
+    const card = document.createElement('div');
+    card.className = 'tron-grid-card';
+    card.style.pointerEvents = 'auto';
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    const cleanup = () => {
+      if (pollTimer) window.clearInterval(pollTimer);
+      window.removeEventListener('keydown', onKey);
+      m.remove();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cleanup();
+    };
+    window.addEventListener('keydown', onKey);
+    m.addEventListener('click', (e) => {
+      if (e.target === m) cleanup();
+    });
+
+    // Header
+    const header = document.createElement('div');
+    header.className = 'tron-grid-header';
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('h2');
+    title.className = 'tron-grid-title';
+    title.textContent = t('ui.tron.gridTitle');
+    const sub = document.createElement('p');
+    sub.className = 'tron-grid-sub';
+    sub.textContent = t('ui.tron.gridSub');
+    titleWrap.append(title, sub);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'boxes-close';
+    closeBtn.textContent = '✕';
+    closeBtn.title = t('ui.close');
+    closeBtn.addEventListener('click', cleanup);
+    header.append(titleWrap, closeBtn);
+    card.appendChild(header);
+
+    // 4 Quadrantes do Game Grid
+    const grid = document.createElement('div');
+    grid.className = 'tron-quadrants';
+    const quads = [
+      { id: 'q1', title: t('ui.tron.q1Title'), desc: t('ui.tron.q1Desc'), active: true },
+      { id: 'q2', title: t('ui.tron.q2Title'), desc: t('ui.tron.comingSoon'), active: false },
+      { id: 'q3', title: t('ui.tron.q3Title'), desc: t('ui.tron.comingSoon'), active: false },
+      { id: 'q4', title: t('ui.tron.q4Title'), desc: t('ui.tron.comingSoon'), active: false },
+    ];
+    for (const q of quads) {
+      const qEl = document.createElement('div');
+      qEl.className = q.active ? 'tron-quadrant active' : 'tron-quadrant locked';
+      const qTitle = document.createElement('div');
+      qTitle.className = 'tron-quadrant-title';
+      qTitle.textContent = q.title;
+      const qDesc = document.createElement('div');
+      qDesc.className = 'tron-quadrant-desc';
+      qDesc.textContent = q.desc;
+      qEl.append(qTitle, qDesc);
+      grid.appendChild(qEl);
+    }
+    card.appendChild(grid);
+
+    // Seleção de Moto (Azul ou Vermelha)
+    const pickLabel = document.createElement('div');
+    pickLabel.className = 'tron-pick-label';
+    pickLabel.textContent = t('ui.tron.pickBike');
+    card.appendChild(pickLabel);
+
+    const bikeSvg = (hex: string) =>
+      `<svg viewBox="0 0 120 48" width="112" height="44" fill="none" aria-hidden="true">` +
+      `<circle cx="24" cy="30" r="12" stroke="${hex}" stroke-width="4" fill="#090d1a"/>` +
+      `<circle cx="96" cy="30" r="12" stroke="${hex}" stroke-width="4" fill="#090d1a"/>` +
+      `<path d="M24 30 L42 14 L78 14 L96 30 Z" fill="#0f172a" stroke="${hex}" stroke-width="2.5"/>` +
+      `<path d="M46 14 L64 8 L76 14" stroke="${hex}" stroke-width="3" stroke-linecap="round"/>` +
+      `<line x1="2" y1="36" x2="18" y2="36" stroke="${hex}" stroke-width="3" stroke-linecap="round"/>` +
+      `</svg>`;
+
+    const bikesRow = document.createElement('div');
+    bikesRow.className = 'tron-bike-cards';
+
+    const makeBikeBtn = (color: 'blue' | 'red', labelText: string, hex: string) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `tron-bike-card ${color}` + (selectedColor === color ? ' sel' : '');
+      btn.innerHTML = `${bikeSvg(hex)}<span class="tron-bike-name">${labelText}</span>`;
+      btn.addEventListener('click', () => {
+        selectedColor = color;
+        for (const el of Array.from(bikesRow.children)) {
+          el.classList.remove('sel');
+        }
+        btn.classList.add('sel');
+      });
+      return btn;
+    };
+
+    const blueBtn = makeBikeBtn('blue', t('ui.tron.bikeBlue'), '#00d2ff');
+    const redBtn = makeBikeBtn('red', t('ui.tron.bikeRed'), '#ff2a55');
+    bikesRow.append(blueBtn, redBtn);
+    card.appendChild(bikesRow);
+
+    // Seletor 1P / 2P Local (Desktop) / Multiplayer Online (Logados)
+    let splitWrap: HTMLDivElement | null = null;
+    let soloExtrasWrap: HTMLDivElement | null = null;
+    let onlineWrap: HTMLDivElement | null = null;
+    const obj = document.createElement('p');
+    obj.className = 'tron-grid-objective';
+    obj.textContent = t('ui.tron.objective');
+
+    const modeRow = document.createElement('div');
+    modeRow.className = 'tron-mode-row';
+    const soloBtn = document.createElement('button');
+    soloBtn.type = 'button';
+    soloBtn.className = 'tron-mode-btn sel';
+    soloBtn.textContent = `👤 ${t('ui.tron.modeSolo')}`;
+    modeRow.appendChild(soloBtn);
+
+    let twoPBtn: HTMLButtonElement | null = null;
+    if (isDesktop) {
+      twoPBtn = document.createElement('button');
+      twoPBtn.type = 'button';
+      twoPBtn.className = 'tron-mode-btn';
+      twoPBtn.textContent = `👥 ${t('ui.tron.mode2p')}`;
+      modeRow.appendChild(twoPBtn);
+    }
+
+    const onlineBtn = document.createElement('button');
+    onlineBtn.type = 'button';
+    onlineBtn.className = 'tron-mode-btn';
+    onlineBtn.textContent = `🌐 ${t('ui.tron.modeOnline')}`;
+    modeRow.appendChild(onlineBtn);
+    card.appendChild(modeRow);
+
+    if (isDesktop) {
+      splitWrap = document.createElement('div');
+      splitWrap.className = 'tron-split-wrap';
+      splitWrap.style.display = 'none';
+      const splitLbl = document.createElement('div');
+      splitLbl.className = 'tron-pick-label';
+      splitLbl.textContent = t('ui.tron.splitLabel');
+
+      const splitRow = document.createElement('div');
+      splitRow.className = 'tron-mode-row';
+      const vBtn = document.createElement('button');
+      vBtn.type = 'button';
+      vBtn.className = 'tron-mode-btn sel';
+      vBtn.textContent = `◫ ${t('ui.tron.splitVertical')}`;
+      const hBtn = document.createElement('button');
+      hBtn.type = 'button';
+      hBtn.className = 'tron-mode-btn';
+      hBtn.textContent = `⬒ ${t('ui.tron.splitHorizontal')}`;
+
+      vBtn.addEventListener('click', () => {
+        selectedSplit = 'vertical';
+        vBtn.classList.add('sel');
+        hBtn.classList.remove('sel');
+      });
+      hBtn.addEventListener('click', () => {
+        selectedSplit = 'horizontal';
+        hBtn.classList.add('sel');
+        vBtn.classList.remove('sel');
+      });
+      splitRow.append(vBtn, hBtn);
+      splitWrap.append(splitLbl, splitRow);
+      card.appendChild(splitWrap);
+    }
+
+    // Objetivo
+    card.appendChild(obj);
+
+    // Painel Multiplayer Online
+    onlineWrap = document.createElement('div');
+    onlineWrap.className = 'tron-online-wrap';
+    onlineWrap.style.display = 'none';
+    if (!opts?.isLoggedIn) {
+      const msg = document.createElement('div');
+      msg.className = 'tron-online-locked';
+      msg.textContent = `🔒 ${t('ui.tron.onlineLoginReq')}`;
+      onlineWrap.appendChild(msg);
+    } else {
+      const { wrap: onNickWrap } = createNickEditor((el) => {
+        onNickIn = el;
+      });
+
+      const controlsBox = document.createElement('div');
+      controlsBox.className = 'tron-online-controls';
+
+      const maxLbl = document.createElement('label');
+      maxLbl.className = 'tron-pick-label';
+      maxLbl.textContent = t('ui.tron.maxPlayers');
+      const maxSel = document.createElement('select');
+      maxSel.className = 'tron-nick-input';
+      maxSel.innerHTML = `<option value="5">5 jogadores</option><option value="10">10 jogadores</option>`;
+
+      let taigaSel: HTMLSelectElement | null = null;
+      if (opts.taigaBoxes && opts.taigaBoxes.length > 0) {
+        const tLbl = document.createElement('label');
+        tLbl.className = 'tron-pick-label';
+        tLbl.textContent = t('ui.tron.arenaBoxLabel');
+        taigaSel = document.createElement('select');
+        taigaSel.className = 'tron-nick-input';
+        const cleanOpt = document.createElement('option');
+        cleanOpt.value = '';
+        cleanOpt.textContent = t('ui.tron.cleanArena');
+        taigaSel.appendChild(cleanOpt);
+        for (const tb of opts.taigaBoxes) {
+          const o = document.createElement('option');
+          o.value = tb.taigaProject;
+          o.setAttribute('data-name', tb.name);
+          o.textContent = tb.name;
+          taigaSel.appendChild(o);
+        }
+        controlsBox.append(tLbl, taigaSel);
+      }
+
+      const createBtn = document.createElement('button');
+      createBtn.type = 'button';
+      createBtn.className = 'tron-start-btn';
+      createBtn.textContent = t('ui.tron.createRoom');
+
+      const joinRow = document.createElement('div');
+      joinRow.className = 'tron-online-join-row';
+      const codeIn = document.createElement('input');
+      codeIn.type = 'text';
+      codeIn.maxLength = 5;
+      codeIn.className = 'tron-nick-input';
+      codeIn.placeholder = t('ui.tron.roomCodePh');
+      const joinBtn = document.createElement('button');
+      joinBtn.type = 'button';
+      joinBtn.className = 'tron-mode-btn sel';
+      joinBtn.textContent = t('ui.tron.joinRoom');
+      joinRow.append(codeIn, joinBtn);
+
+      const errEl = document.createElement('div');
+      errEl.className = 'tron-online-err';
+
+      const lobbyBox = document.createElement('div');
+      lobbyBox.className = 'tron-lobby-box';
+      lobbyBox.style.display = 'none';
+
+      controlsBox.append(maxLbl, maxSel, createBtn, joinRow, errEl);
+      onlineWrap.append(onNickWrap, controlsBox, lobbyBox);
+
+      const enterLobby = (initialRoom: TronOnlineRoom) => {
+        controlsBox.style.display = 'none';
+        lobbyBox.style.display = 'block';
+        let onlineStarted = false;
+        const startOnlineOnce = (roomToStart: TronOnlineRoom) => {
+          if (onlineStarted) return;
+          onlineStarted = true;
+          const nick = onNickIn?.value.trim() || opts.initialNickname || undefined;
+          cleanup();
+          onStart(selectedColor, nick, 'online', undefined, roomToStart);
+        };
+
+        const renderLobby = (room: TronOnlineRoom) => {
+          lobbyBox.textContent = '';
+          const codeBadge = document.createElement('div');
+          codeBadge.className = 'tron-room-code-badge';
+          codeBadge.textContent = `${t('ui.tron.roomCodeLabel')}: ${room.code}`;
+          lobbyBox.appendChild(codeBadge);
+
+          if (room.taigaBoxName) {
+            const arenaInfo = document.createElement('div');
+            arenaInfo.className = 'tron-ranking-me-best';
+            arenaInfo.textContent = `Arena Taiga: ${room.taigaBoxName}`;
+            lobbyBox.appendChild(arenaInfo);
+          }
+
+          const pList = document.createElement('div');
+          pList.className = 'tron-ranking-table';
+          for (const p of room.players) {
+            const r = document.createElement('div');
+            r.className = p.userId === room.myUserId ? 'tron-ranking-row me' : 'tron-ranking-row';
+            r.innerHTML =
+              `<span>#${p.slot + 1}</span>` +
+              `<span class="tron-ranking-nick">${p.nickname}</span>` +
+              `<span>${p.color}</span>` +
+              `<span>${p.slot === 0 ? 'Host' : 'Pronto'}</span>`;
+            pList.appendChild(r);
+          }
+          lobbyBox.appendChild(pList);
+
+          if (room.isHost) {
+            const goBtn = document.createElement('button');
+            goBtn.type = 'button';
+            goBtn.className = 'tron-start-btn';
+            goBtn.style.marginTop = '12px';
+            goBtn.style.width = '100%';
+            goBtn.textContent = `▶ ${t('ui.tron.startMatch')} (${room.players.length}/${room.maxPlayers})`;
+            goBtn.disabled = room.players.length < 2;
+            goBtn.addEventListener('click', () => {
+              goBtn.disabled = true;
+              void opts.onStartOnlineRoom?.(room.code).then((started) => {
+                if (started && started.status === 'playing') {
+                  startOnlineOnce(started);
+                } else {
+                  goBtn.disabled = false;
+                }
+              });
+            });
+            lobbyBox.appendChild(goBtn);
+          } else {
+            const waitEl = document.createElement('div');
+            waitEl.className = 'tron-ranking-empty';
+            waitEl.textContent = t('ui.tron.waitingHost');
+            lobbyBox.appendChild(waitEl);
+          }
+        };
+
+        renderLobby(initialRoom);
+        pollTimer = window.setInterval(() => {
+          void opts.onPollOnlineRoom?.(initialRoom.code).then((r) => {
+            if (!r || onlineStarted) return;
+            if (r.status === 'playing') {
+              startOnlineOnce(r);
+              return;
+            }
+            renderLobby(r);
+          });
+        }, 1000);
+      };
+
+      createBtn.addEventListener('click', () => {
+        errEl.textContent = '';
+        const nick = onNickIn?.value.trim() || opts.initialNickname || 'Piloto';
+        const opt = taigaSel?.selectedOptions[0];
+        const tProj = taigaSel?.value || null;
+        const tName = opt?.getAttribute('data-name') || null;
+        void opts
+          .onCreateOnlineRoom?.({
+            nickname: nick,
+            maxPlayers: Number(maxSel.value) || 5,
+            taigaProject: tProj,
+            taigaBoxName: tName,
+          })
+          .then((room) => {
+            if (!room) {
+              errEl.textContent = 'Erro ao criar sala.';
+              return;
+            }
+            enterLobby(room);
+          });
+      });
+
+      joinBtn.addEventListener('click', () => {
+        errEl.textContent = '';
+        const code = codeIn.value.trim();
+        if (!/^\d{5}$/.test(code)) {
+          errEl.textContent = 'Informe o código de 5 dígitos.';
+          return;
+        }
+        const nick = onNickIn?.value.trim() || opts.initialNickname || 'Piloto';
+        void opts.onJoinOnlineRoom?.({ code, nickname: nick }).then((res) => {
+          if (!res?.room) {
+            errEl.textContent = res?.error || 'Sala não encontrada.';
+            return;
+          }
+          enterLobby(res.room);
+        });
+      });
+    }
+    card.appendChild(onlineWrap);
+
+    const footer = document.createElement('div');
+    footer.className = 'tron-grid-footer';
+
+    const syncModeUi = () => {
+      soloBtn.classList.toggle('sel', selectedMode === 'solo');
+      twoPBtn?.classList.toggle('sel', selectedMode === 'local2p');
+      onlineBtn.classList.toggle('sel', selectedMode === 'online');
+      if (splitWrap) splitWrap.style.display = selectedMode === 'local2p' ? 'block' : 'none';
+      if (soloExtrasWrap) soloExtrasWrap.style.display = selectedMode === 'solo' ? 'block' : 'none';
+      if (onlineWrap) onlineWrap.style.display = selectedMode === 'online' ? 'block' : 'none';
+      footer.style.display = selectedMode === 'online' ? 'none' : 'flex';
+      bikesRow.style.display = selectedMode === 'online' ? 'none' : 'grid';
+      pickLabel.style.display = selectedMode === 'online' ? 'none' : 'block';
+      obj.textContent =
+        selectedMode === 'local2p' ? t('ui.tron.controls2pHint') : t('ui.tron.objective');
+    };
+
+    soloBtn.addEventListener('click', () => {
+      selectedMode = 'solo';
+      syncModeUi();
+    });
+    twoPBtn?.addEventListener('click', () => {
+      selectedMode = 'local2p';
+      syncModeUi();
+    });
+    onlineBtn.addEventListener('click', () => {
+      selectedMode = 'online';
+      syncModeUi();
+    });
+
+    // Nickname + Ranking (apenas para usuários logados no modo 1P)
+    if (opts?.isLoggedIn) {
+      soloExtrasWrap = document.createElement('div');
+      const { wrap: nickWrap } = createNickEditor((el) => {
+        nickInput = el;
+      });
+      soloExtrasWrap.appendChild(nickWrap);
+
+      const rankingBox = document.createElement('div');
+      rankingBox.className = 'tron-ranking-box';
+      soloRankingBox = rankingBox;
+      soloExtrasWrap.appendChild(rankingBox);
+      card.appendChild(soloExtrasWrap);
+      if (opts.loadRanking) {
+        void opts.loadRanking().then((data) => {
+          if (data?.me?.nickname) {
+            if (nickInput && !nickInput.value.trim()) nickInput.value = data.me.nickname;
+            if (onNickIn && !onNickIn.value.trim()) onNickIn.value = data.me.nickname;
+          }
+          renderTronRankingBox(rankingBox, data);
+        });
+      }
+    }
+
+    // Footer com botão Iniciar (1P e 2P)
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'tron-start-btn';
+    startBtn.textContent = `▶ ${t('ui.tron.start')}`;
+    let localStarted = false;
+    startBtn.addEventListener('click', () => {
+      if (localStarted) return;
+      localStarted = true;
+      const chosen = selectedColor;
+      const nick = nickInput?.value.trim() || undefined;
+      const mode = selectedMode;
+      const split = selectedSplit;
+      cleanup();
+      onStart(chosen, nick, mode, split, undefined);
+    });
+    footer.appendChild(startBtn);
     card.appendChild(footer);
 
     m.appendChild(card);

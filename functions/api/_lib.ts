@@ -23,6 +23,7 @@ export interface D1LikeResult {
 export interface D1LikeStatement {
   bind(...values: unknown[]): D1LikeStatement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results?: T[]; success?: boolean }>;
   run(): Promise<D1LikeResult>;
 }
 export interface D1Like {
@@ -92,6 +93,49 @@ export async function ensureSchema(db: D1Like): Promise<void> {
   await db.prepare(
     `CREATE TABLE IF NOT EXISTS scenes (
       user_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+  ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS scenes_backups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      saved_at INTEGER NOT NULL
+    )`,
+  ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS tron_scores (
+      user_id TEXT PRIMARY KEY,
+      nickname TEXT NOT NULL,
+      best_score INTEGER NOT NULL DEFAULT 0,
+      max_level INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    )`,
+  ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS tron_rooms (
+      code TEXT PRIMARY KEY,
+      host_user_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      max_players INTEGER NOT NULL DEFAULT 5,
+      taiga_project TEXT,
+      taiga_box_name TEXT,
+      players_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+  ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS tron_match_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      room_code TEXT NOT NULL,
+      nickname TEXT NOT NULL,
+      placement INTEGER NOT NULL,
+      total_players INTEGER NOT NULL,
+      score INTEGER NOT NULL,
+      is_winner INTEGER NOT NULL,
+      played_at INTEGER NOT NULL
+    )`,
   ).run();
   schemaReady = true;
 }

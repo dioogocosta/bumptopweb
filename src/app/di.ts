@@ -419,6 +419,39 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           return { ok: false, error: msg };
         }
       },
+      loadTronHistory: async () => {
+        if (!isAuth) return null;
+        const { fetchTronMatchHistory } = await import('../game/tronMultiplayer');
+        return fetchTronMatchHistory({
+          taigaToken: token,
+          taigaName: me?.fullName || me?.username || null,
+        });
+      },
+      cloudSync: auth.current()
+        ? {
+            checkCloud: async () => {
+              const remote = await auth.getRemoteScene();
+              if (!remote) return { ok: true, objects: 0, notes: 0, boxes: 0 };
+              const notes = remote.objects.filter(
+                (o) => typeof o.meta?.noteText === 'string',
+              ).length;
+              return {
+                ok: true,
+                objects: remote.objects.length,
+                notes,
+                boxes: remote.boxes?.length ?? 0,
+              };
+            },
+            saveNow: async () => {
+              const snap = world.toSnapshot();
+              const notes = snap.objects.filter(
+                (o) => typeof o.meta?.noteText === 'string',
+              ).length;
+              const ok = await auth.putRemoteScene(snap);
+              return { ok, objects: snap.objects.length, notes };
+            },
+          }
+        : undefined,
     });
   }
 
@@ -517,15 +550,34 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
 
     // 2) Carrega cena persistida (só autenticados chegam aqui)
-    try {
-      const saved = await repo.loadScene();
-      if (saved && Array.isArray(saved.objects) && saved.objects.length > 0) {
-        world.loadSnapshot(saved);
-      } else {
+    //    Quando há conta do app logada, a nuvem tem prioridade sobre o cache local/demo.
+    let loadedFromCloud = false;
+    if (appSession) {
+      try {
+        const remote = await auth.getRemoteScene();
+        if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {
+          world.loadSnapshot(remote);
+          await repo.saveScene(world.toSnapshot()).catch(() => {});
+          loadedFromCloud = true;
+          overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
+        } else {
+          overlay.toast(t('toast.cloudEmpty'));
+        }
+      } catch {
+        overlay.toast(t('toast.cloudCheckFailed'));
+      }
+    }
+    if (!loadedFromCloud) {
+      try {
+        const saved = await repo.loadScene();
+        if (saved && Array.isArray(saved.objects) && saved.objects.length > 0) {
+          world.loadSnapshot(saved);
+        } else {
+          seedDemoScene(world);
+        }
+      } catch {
         seedDemoScene(world);
       }
-    } catch {
-      seedDemoScene(world);
     }
     // Muro abaixo e persistência religada: a partir daqui a cena pode ser salva
     persistLocked = false;
@@ -837,7 +889,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           });
         }
         persistObject(id);
-        if (isNew) overlay.toast(t('toast.noteCreated'));
+        if (auth.current() && !persistLocked) {
+          void flushCloudSyncNow().then((ok) => {
+            if (ok) overlay.toast(isNew ? `${t('toast.noteCreated')} · ${t('toast.noteSavedDb')}` : t('toast.noteSavedDb'));
+            else overlay.toast(t('ui.profile.cloudSavedErr'));
+          });
+        } else if (isNew) {
+          overlay.toast(t('toast.noteCreated'));
+        }
       });
   };
 
@@ -1698,6 +1757,136 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     void openSprintSelector(id);
   });
 
+  // TRON Light Cycles — Modo Game (imersivo no ambiente 3D do BumpTop + Ranking/Nickname para logados)
+  let activeTronGame: { dispose: () => void } | null = null;
+  let launchingTron = false;
+  overlayRoot.addEventListener('gamemode', () => {
+    if (activeTronGame || launchingTron) return;
+    void (async () => {
+      const { fetchTronRanking, submitTronScore, getSavedTronNickname } = await import('../game/tronRanking');
+      const {
+        createTronRoom,
+        joinTronRoom,
+        fetchTronRoom,
+        startTronRoom,
+      } = await import('../game/tronMultiplayer');
+      const appSession = auth.current();
+      const taigaToken = getTaigaToken();
+      const taigaMe = taigaToken ? await fetchTaigaMe().catch(() => null) : null;
+      const isLoggedIn = !!appSession || !!taigaMe;
+      const mpAuth = {
+        taigaToken,
+        taigaName: taigaMe?.fullName || taigaMe?.username || null,
+        localUserId: appSession?.email || (taigaMe ? `taiga:${taigaMe.id}` : null),
+      };
+      const taigaBoxes = taigaMe
+        ? world
+            .listBoxes()
+            .filter((b) => !!b.taigaProject)
+            .map((b) => ({ id: b.id, name: b.name, taigaProject: b.taigaProject! }))
+        : [];
+      const defaultNick =
+        getSavedTronNickname() ||
+        taigaMe?.fullName ||
+        taigaMe?.username ||
+        appSession?.email?.split('@')[0] ||
+        '';
+
+      overlay.showTronGameGridModal(
+        (playerColor, nickname, mode, splitOrientation, onlineRoom) => {
+          const wasInBuilding = buildingView.isVisible();
+          let boxId = world.getCurrentBoxId();
+          if (mode === 'online' && onlineRoom?.taigaProject) {
+            const matchBox = world.listBoxes().find((b) => b.taigaProject === onlineRoom.taigaProject);
+            if (matchBox) boxId = matchBox.id;
+          }
+          const prevShowNames = world.isShowNames();
+          const chosenNick = nickname || getSavedTronNickname() || defaultNick || undefined;
+
+          const launchTron = () => {
+            if (activeTronGame || launchingTron) return;
+            launchingTron = true;
+            overlayRoot.style.display = 'none';
+            if (prevShowNames) world.setShowNames(false);
+            void import('../game/TronGameView')
+              .then(({ TronGameView }) => {
+                if (activeTronGame) activeTronGame.dispose();
+                activeTronGame = new TronGameView({
+                  parent: document.body || sceneRoot,
+                  renderer,
+                  world,
+                  playerColor,
+                  mode: mode ?? 'solo',
+                  splitOrientation: splitOrientation ?? 'vertical',
+                  boxId,
+                  onlineOpts:
+                    mode === 'online' && onlineRoom
+                      ? { room: onlineRoom, auth: mpAuth }
+                      : undefined,
+                  rankingOpts: {
+                    isLoggedIn,
+                    onScoreSubmit: (score, level) =>
+                      submitTronScore({
+                        nickname: chosenNick,
+                        score,
+                        level,
+                        taigaToken,
+                        taigaName: taigaMe?.fullName || taigaMe?.username || null,
+                      }),
+                  },
+                  onExit: () => {
+                    activeTronGame = null;
+                    launchingTron = false;
+                    overlayRoot.style.display = '';
+                    if (prevShowNames) world.setShowNames(true);
+                    if (wasInBuilding) buildingView.show();
+                  },
+                });
+              })
+              .finally(() => {
+                launchingTron = false;
+              });
+          };
+
+          if (wasInBuilding) {
+            buildingView.hide(launchTron);
+          } else {
+            launchTron();
+          }
+        },
+        {
+          isLoggedIn,
+          initialNickname: defaultNick,
+          taigaBoxes,
+          loadRanking: isLoggedIn
+            ? () =>
+                fetchTronRanking({
+                  taigaToken,
+                  taigaName: taigaMe?.fullName || taigaMe?.username || null,
+                })
+            : undefined,
+          onSaveNickname: isLoggedIn
+            ? async (nickname) => {
+                const res = await submitTronScore({
+                  nickname,
+                  score: 0,
+                  level: 1,
+                  taigaToken,
+                  taigaName: taigaMe?.fullName || taigaMe?.username || null,
+                });
+                overlay.toast(t('ui.tron.nicknameSaved'));
+                return res;
+              }
+            : undefined,
+          onCreateOnlineRoom: (p) => createTronRoom({ ...p, auth: mpAuth }),
+          onJoinOnlineRoom: (p) => joinTronRoom({ ...p, auth: mpAuth }),
+          onPollOnlineRoom: (code) => fetchTronRoom(code, mpAuth),
+          onStartOnlineRoom: (code) => startTronRoom(code, mpAuth),
+        },
+      );
+    })();
+  });
+
   // =========================================================================
   // PR27 / PR4.12 — Conta (login/cadastro) + Perfil unificado
   // =========================================================================
@@ -1768,13 +1957,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       // sobe nem desce da nuvem senão o PUT apagaria a cena da conta.
       if (persistLocked) return;
       const remote = await auth.getRemoteScene();
-      if (persistLocked) return; // saiu do sistema no meio do fetch
-      if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {
-        world.loadSnapshot(remote);
+      if (persistLocked || forceWall) return; // saiu do sistema no meio do fetch
+      if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {        world.loadSnapshot(remote);
         await repo.saveScene(world.toSnapshot()).catch(() => {});
         overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
       } else {
         const snap = world.toSnapshot();
+        // Não sobrescrever a nuvem se a cena atual estiver vazia ou for apenas a cena demo padrão
+        if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return;
         const ok = await auth.putRemoteScene(snap);
         if (ok) overlay.toast(t('toast.cloudUploaded', { n: snap.objects.length }));
         else console.warn('sync inicial na nuvem falhou (segue em modo local)');
@@ -1796,18 +1986,29 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   // O primeiro flush após uma mudança agenda o PUT para +3 s; flushs
   // subsequentes são absorvidos (o snapshot é lido no momento do PUT).
   // (cloudSyncTimer é declarado lá em cima: o muro de logout precisa cancelá-lo)
+  const flushCloudSyncNow = async (): Promise<boolean> => {
+    if (cloudSyncTimer) {
+      window.clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = 0;
+    }
+    if (!auth.current() || persistLocked) return false;
+    const snap = world.toSnapshot();
+    if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return false;
+    await repo.saveScene(snap).catch(() => {});
+    return auth.putRemoteScene(snap);
+  };
+
   const queueCloudSync = () => {
     if (!auth.current()) return;
     if (persistLocked) return; // muro de pé: não subir snapshot zerado
     if (cloudSyncTimer) return; // já há um PUT agendado — não resetar
     cloudSyncTimer = window.setTimeout(() => {
       cloudSyncTimer = 0;
-      if (persistLocked) return; // logout entre agendar e disparar
-      void auth
-        .putRemoteScene(world.toSnapshot())
-        .then((ok) => {
-          if (!ok) console.warn('sync na nuvem falhou (seguindo em modo local)');
-        });
+      void flushCloudSyncNow().then((ok) => {
+        if (!ok && auth.current() && !persistLocked) {
+          console.warn('sync na nuvem falhou (seguindo em modo local)');
+        }
+      });
     }, 3000);
   };
 
@@ -2144,7 +2345,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setSearchMarkers(null);
       }
     },
-    onFlush: flushNow,
+    onFlush: () => {
+      if (activeTronGame) return;
+      flushNow();
+    },
   });
   loop.start();
 
@@ -2323,6 +2527,28 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       buildingView.dispose();
     },
   };
+}
+
+const DEMO_SEED_LABELS = new Set([
+  'relatorio.pdf',
+  'foto.jpg',
+  'notas.txt',
+  'planilha.xlsx',
+  'apresentacao.pptx',
+  'codigo.zip',
+  'Minha Pasta',
+]);
+
+function isDemoSeedSnapshot(snap: ReturnType<World['toSnapshot']>): boolean {
+  if (snap.objects.length === 0 || snap.objects.length > DEMO_SEED_LABELS.size) return false;
+  if (snap.boxes && snap.boxes.some((b) => b.id !== 'box-default')) return false;
+  return snap.objects.every(
+    (o) =>
+      !o.meta?.noteText &&
+      !o.meta?.fsPath &&
+      typeof o.label === 'string' &&
+      DEMO_SEED_LABELS.has(o.label),
+  );
 }
 
 /** Cenário de demonstração: cards finos deitados na mesa com ícone e rótulo. */
