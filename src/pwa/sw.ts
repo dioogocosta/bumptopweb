@@ -34,6 +34,36 @@ sw.addEventListener('activate', (event: ExtendableEvent) => {
   );
 });
 
+sw.addEventListener('push', (event: PushEvent) => {
+  const data = event.data ? (() => {
+    try { return event.data!.json(); } catch { return null; }
+  })() : null;
+  const title = data?.title ?? 'BumpTop 3D';
+  const body = data?.body ?? '';
+  const url = data?.url ?? '/';
+  event.waitUntil(
+    sw.registration.showNotification(title, {
+      body,
+      tag: 'bumptop-reminder',
+      icon: '/icons/icon-192.png',
+      requireInteraction: true,
+      data: { url },
+    }),
+  );
+});
+
+sw.addEventListener('notificationclick', (event: NotificationEvent) => {
+  event.notification.close();
+  const url = event.notification.data?.url ?? '/';
+  event.waitUntil(
+    sw.clients.matchAll({ includeUncontrolled: true, type: 'window' }).then((clients) => {
+      const focused = clients.find((c) => c.focused && c.url.endsWith(url.replace(/\/$/, '')));
+      if (focused) return focused.focus();
+      return sw.clients.openWindow(url);
+    }),
+  );
+});
+
 sw.addEventListener('fetch', (event: FetchEvent) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== sw.location.origin) return;

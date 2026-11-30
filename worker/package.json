@@ -1,0 +1,19 @@
+{
+  "name": "bumptop-push-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Worker — push real de lembretes do BumpTop 3D (Cron Trigger + KV + Web Push/VAPID)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@mmmike/web-push": "^1.5.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250609.0",
+    "typescript": "^5.7.0"
+  }
+}
