@@ -1692,8 +1692,9 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
 
   // TRON Light Cycles — Modo Game (imersivo no ambiente 3D do BumpTop + Ranking/Nickname para logados)
   let activeTronGame: { dispose: () => void } | null = null;
+  let launchingTron = false;
   overlayRoot.addEventListener('gamemode', () => {
-    if (activeTronGame) return;
+    if (activeTronGame || launchingTron) return;
     void (async () => {
       const { fetchTronRanking, submitTronScore, getSavedTronNickname } = await import('../game/tronRanking');
       const {
@@ -1733,43 +1734,51 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
             if (matchBox) boxId = matchBox.id;
           }
           const prevShowNames = world.isShowNames();
-          const chosenNick = nickname || defaultNick || undefined;
+          const chosenNick = nickname || getSavedTronNickname() || defaultNick || undefined;
 
           const launchTron = () => {
+            if (activeTronGame || launchingTron) return;
+            launchingTron = true;
             overlayRoot.style.display = 'none';
             if (prevShowNames) world.setShowNames(false);
-            void import('../game/TronGameView').then(({ TronGameView }) => {
-              activeTronGame = new TronGameView({
-                parent: document.body || sceneRoot,
-                renderer,
-                world,
-                playerColor,
-                mode: mode ?? 'solo',
-                splitOrientation: splitOrientation ?? 'vertical',
-                boxId,
-                onlineOpts:
-                  mode === 'online' && onlineRoom
-                    ? { room: onlineRoom, auth: mpAuth }
-                    : undefined,
-                rankingOpts: {
-                  isLoggedIn,
-                  onScoreSubmit: (score, level) =>
-                    submitTronScore({
-                      nickname: chosenNick,
-                      score,
-                      level,
-                      taigaToken,
-                      taigaName: taigaMe?.fullName || taigaMe?.username || null,
-                    }),
-                },
-                onExit: () => {
-                  activeTronGame = null;
-                  overlayRoot.style.display = '';
-                  if (prevShowNames) world.setShowNames(true);
-                  if (wasInBuilding) buildingView.show();
-                },
+            void import('../game/TronGameView')
+              .then(({ TronGameView }) => {
+                if (activeTronGame) activeTronGame.dispose();
+                activeTronGame = new TronGameView({
+                  parent: document.body || sceneRoot,
+                  renderer,
+                  world,
+                  playerColor,
+                  mode: mode ?? 'solo',
+                  splitOrientation: splitOrientation ?? 'vertical',
+                  boxId,
+                  onlineOpts:
+                    mode === 'online' && onlineRoom
+                      ? { room: onlineRoom, auth: mpAuth }
+                      : undefined,
+                  rankingOpts: {
+                    isLoggedIn,
+                    onScoreSubmit: (score, level) =>
+                      submitTronScore({
+                        nickname: chosenNick,
+                        score,
+                        level,
+                        taigaToken,
+                        taigaName: taigaMe?.fullName || taigaMe?.username || null,
+                      }),
+                  },
+                  onExit: () => {
+                    activeTronGame = null;
+                    launchingTron = false;
+                    overlayRoot.style.display = '';
+                    if (prevShowNames) world.setShowNames(true);
+                    if (wasInBuilding) buildingView.show();
+                  },
+                });
+              })
+              .finally(() => {
+                launchingTron = false;
               });
-            });
           };
 
           if (wasInBuilding) {
@@ -1788,6 +1797,19 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                   taigaToken,
                   taigaName: taigaMe?.fullName || taigaMe?.username || null,
                 })
+            : undefined,
+          onSaveNickname: isLoggedIn
+            ? async (nickname) => {
+                const res = await submitTronScore({
+                  nickname,
+                  score: 0,
+                  level: 1,
+                  taigaToken,
+                  taigaName: taigaMe?.fullName || taigaMe?.username || null,
+                });
+                overlay.toast(t('ui.tron.nicknameSaved'));
+                return res;
+              }
             : undefined,
           onCreateOnlineRoom: (p) => createTronRoom({ ...p, auth: mpAuth }),
           onJoinOnlineRoom: (p) => joinTronRoom({ ...p, auth: mpAuth }),

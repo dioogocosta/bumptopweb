@@ -3053,6 +3053,7 @@ export class DomOverlay implements IOverlay {
       initialNickname?: string;
       taigaBoxes?: Array<{ id: string; name: string; taigaProject: string }>;
       loadRanking?: () => Promise<TronRankingResponse | null>;
+      onSaveNickname?: (nickname: string) => Promise<TronRankingResponse | null>;
       onCreateOnlineRoom?: (p: {
         nickname: string;
         maxPlayers: number;
@@ -3074,7 +3075,70 @@ export class DomOverlay implements IOverlay {
     let selectedMode: 'solo' | 'local2p' | 'online' = 'solo';
     let selectedSplit: 'vertical' | 'horizontal' = 'vertical';
     let nickInput: HTMLInputElement | null = null;
+    let onNickIn: HTMLInputElement | null = null;
+    let soloRankingBox: HTMLElement | null = null;
     let pollTimer = 0;
+
+    const createNickEditor = (assignInput: (el: HTMLInputElement) => void) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'tron-nick-wrap';
+      const lbl = document.createElement('label');
+      lbl.className = 'tron-pick-label';
+      lbl.textContent = t('ui.tron.nicknameLabel');
+      const row = document.createElement('div');
+      row.className = 'tron-nick-row';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 20;
+      input.className = 'tron-nick-input';
+      input.placeholder = t('ui.tron.nicknamePh');
+      input.value = opts?.initialNickname ?? '';
+      assignInput(input);
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'tron-nick-save-btn';
+      saveBtn.textContent = t('ui.tron.nicknameSave');
+
+      const status = document.createElement('div');
+      status.className = 'tron-nick-status';
+
+      const handleSave = async () => {
+        const clean = input.value.trim();
+        if (clean.length < 2) {
+          status.className = 'tron-nick-status err';
+          status.textContent = t('ui.tron.nicknameTooShort');
+          return;
+        }
+        if (nickInput && nickInput !== input) nickInput.value = clean;
+        if (onNickIn && onNickIn !== input) onNickIn.value = clean;
+        saveBtn.disabled = true;
+        status.className = 'tron-nick-status';
+        status.textContent = '...';
+        try {
+          const data = opts?.onSaveNickname ? await opts.onSaveNickname(clean) : null;
+          if (soloRankingBox && data) renderTronRankingBox(soloRankingBox, data);
+          status.className = 'tron-nick-status ok';
+          status.textContent = t('ui.tron.nicknameSaved');
+        } finally {
+          saveBtn.disabled = false;
+        }
+      };
+
+      saveBtn.addEventListener('click', () => {
+        void handleSave();
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          void handleSave();
+        }
+      });
+
+      row.append(input, saveBtn);
+      wrap.append(lbl, row, status);
+      return { wrap, input };
+    };
     const isDesktop =
       typeof window !== 'undefined' &&
       !window.matchMedia('(pointer: coarse)').matches &&
@@ -3264,15 +3328,9 @@ export class DomOverlay implements IOverlay {
       msg.textContent = `🔒 ${t('ui.tron.onlineLoginReq')}`;
       onlineWrap.appendChild(msg);
     } else {
-      const onNickLbl = document.createElement('label');
-      onNickLbl.className = 'tron-pick-label';
-      onNickLbl.textContent = t('ui.tron.nicknameLabel');
-      const onNickIn = document.createElement('input');
-      onNickIn.type = 'text';
-      onNickIn.maxLength = 20;
-      onNickIn.className = 'tron-nick-input';
-      onNickIn.placeholder = t('ui.tron.nicknamePh');
-      onNickIn.value = opts.initialNickname ?? '';
+      const { wrap: onNickWrap } = createNickEditor((el) => {
+        onNickIn = el;
+      });
 
       const controlsBox = document.createElement('div');
       controlsBox.className = 'tron-online-controls';
@@ -3331,11 +3389,19 @@ export class DomOverlay implements IOverlay {
       lobbyBox.style.display = 'none';
 
       controlsBox.append(maxLbl, maxSel, createBtn, joinRow, errEl);
-      onlineWrap.append(onNickLbl, onNickIn, controlsBox, lobbyBox);
+      onlineWrap.append(onNickWrap, controlsBox, lobbyBox);
 
       const enterLobby = (initialRoom: TronOnlineRoom) => {
         controlsBox.style.display = 'none';
         lobbyBox.style.display = 'block';
+        let onlineStarted = false;
+        const startOnlineOnce = (roomToStart: TronOnlineRoom) => {
+          if (onlineStarted) return;
+          onlineStarted = true;
+          const nick = onNickIn?.value.trim() || opts.initialNickname || undefined;
+          cleanup();
+          onStart(selectedColor, nick, 'online', undefined, roomToStart);
+        };
 
         const renderLobby = (room: TronOnlineRoom) => {
           lobbyBox.textContent = '';
@@ -3374,10 +3440,12 @@ export class DomOverlay implements IOverlay {
             goBtn.textContent = `▶ ${t('ui.tron.startMatch')} (${room.players.length}/${room.maxPlayers})`;
             goBtn.disabled = room.players.length < 2;
             goBtn.addEventListener('click', () => {
+              goBtn.disabled = true;
               void opts.onStartOnlineRoom?.(room.code).then((started) => {
                 if (started && started.status === 'playing') {
-                  cleanup();
-                  onStart(selectedColor, onNickIn.value.trim(), 'online', undefined, started);
+                  startOnlineOnce(started);
+                } else {
+                  goBtn.disabled = false;
                 }
               });
             });
@@ -3393,10 +3461,9 @@ export class DomOverlay implements IOverlay {
         renderLobby(initialRoom);
         pollTimer = window.setInterval(() => {
           void opts.onPollOnlineRoom?.(initialRoom.code).then((r) => {
-            if (!r) return;
+            if (!r || onlineStarted) return;
             if (r.status === 'playing') {
-              cleanup();
-              onStart(selectedColor, onNickIn.value.trim(), 'online', undefined, r);
+              startOnlineOnce(r);
               return;
             }
             renderLobby(r);
@@ -3406,7 +3473,7 @@ export class DomOverlay implements IOverlay {
 
       createBtn.addEventListener('click', () => {
         errEl.textContent = '';
-        const nick = onNickIn.value.trim() || opts.initialNickname || 'Piloto';
+        const nick = onNickIn?.value.trim() || opts.initialNickname || 'Piloto';
         const opt = taigaSel?.selectedOptions[0];
         const tProj = taigaSel?.value || null;
         const tName = opt?.getAttribute('data-name') || null;
@@ -3433,7 +3500,7 @@ export class DomOverlay implements IOverlay {
           errEl.textContent = 'Informe o código de 5 dígitos.';
           return;
         }
-        const nick = onNickIn.value.trim() || opts.initialNickname || 'Piloto';
+        const nick = onNickIn?.value.trim() || opts.initialNickname || 'Piloto';
         void opts.onJoinOnlineRoom?.({ code, nickname: nick }).then((res) => {
           if (!res?.room) {
             errEl.textContent = res?.error || 'Sala não encontrada.';
@@ -3478,28 +3545,21 @@ export class DomOverlay implements IOverlay {
     // Nickname + Ranking (apenas para usuários logados no modo 1P)
     if (opts?.isLoggedIn) {
       soloExtrasWrap = document.createElement('div');
-      const nickWrap = document.createElement('div');
-      nickWrap.className = 'tron-nick-wrap';
-      const nickLbl = document.createElement('label');
-      nickLbl.className = 'tron-pick-label';
-      nickLbl.textContent = t('ui.tron.nicknameLabel');
-      nickInput = document.createElement('input');
-      nickInput.type = 'text';
-      nickInput.maxLength = 20;
-      nickInput.className = 'tron-nick-input';
-      nickInput.placeholder = t('ui.tron.nicknamePh');
-      nickInput.value = opts.initialNickname ?? '';
-      nickWrap.append(nickLbl, nickInput);
+      const { wrap: nickWrap } = createNickEditor((el) => {
+        nickInput = el;
+      });
       soloExtrasWrap.appendChild(nickWrap);
 
       const rankingBox = document.createElement('div');
       rankingBox.className = 'tron-ranking-box';
+      soloRankingBox = rankingBox;
       soloExtrasWrap.appendChild(rankingBox);
       card.appendChild(soloExtrasWrap);
       if (opts.loadRanking) {
         void opts.loadRanking().then((data) => {
-          if (data?.me?.nickname && nickInput && !nickInput.value.trim()) {
-            nickInput.value = data.me.nickname;
+          if (data?.me?.nickname) {
+            if (nickInput && !nickInput.value.trim()) nickInput.value = data.me.nickname;
+            if (onNickIn && !onNickIn.value.trim()) onNickIn.value = data.me.nickname;
           }
           renderTronRankingBox(rankingBox, data);
         });
@@ -3511,7 +3571,10 @@ export class DomOverlay implements IOverlay {
     startBtn.type = 'button';
     startBtn.className = 'tron-start-btn';
     startBtn.textContent = `▶ ${t('ui.tron.start')}`;
+    let localStarted = false;
     startBtn.addEventListener('click', () => {
+      if (localStarted) return;
+      localStarted = true;
       const chosen = selectedColor;
       const nick = nickInput?.value.trim() || undefined;
       const mode = selectedMode;

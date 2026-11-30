@@ -337,13 +337,26 @@ export class TronGameView {
     this.minimapCanvas.height = 124;
     this.minimapCanvas.className = 'tron-minimap';
 
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'tron-hud-actions';
+
+    if (this.engine.mode !== 'online') {
+      const restartBtn = document.createElement('button');
+      restartBtn.type = 'button';
+      restartBtn.className = 'tron-restart-btn';
+      restartBtn.textContent = `↻ ${t('ui.tron.restart')}`;
+      restartBtn.addEventListener('click', () => this.restartMatch());
+      actionsRow.appendChild(restartBtn);
+    }
+
     const exitBtn = document.createElement('button');
     exitBtn.type = 'button';
     exitBtn.className = 'tron-exit-btn';
     exitBtn.textContent = `✕ ${t('ui.tron.exit')}`;
     exitBtn.addEventListener('click', () => this.exit());
+    actionsRow.appendChild(exitBtn);
 
-    topRight.append(exitBtn, this.minimapCanvas);
+    topRight.append(actionsRow, this.minimapCanvas);
     this.container.appendChild(topRight);
 
     this.scoreEl = document.createElement('div');
@@ -442,6 +455,25 @@ export class TronGameView {
         vis.bank = side === 'left' ? 0.36 : -0.36;
       }
     }
+  }
+
+  private restartMatch(): void {
+    if (this.engine.mode === 'online') return;
+    if (this.engine.mode === 'solo') {
+      this.engine.level = 1;
+      this.engine.score = 0;
+    } else if (this.engine.mode === 'local2p') {
+      this.engine.p1Wins = 0;
+      this.engine.p2Wins = 0;
+    }
+    this.clearArenaVisuals();
+    this.engine.resetRound();
+    this.syncVisualsFromEngine();
+    this.snapCameraToPlayer();
+    this.statusRankingEl.style.display = 'none';
+    this.statusOverlay.style.display = 'none';
+    this.updateHud();
+    this.playSynthTone(520, 0.1, 'sawtooth');
   }
 
   private advanceOrRetry(): void {
