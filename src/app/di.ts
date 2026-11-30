@@ -873,7 +873,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           void Notification.requestPermission().catch(() => {});
         }
         persistObject(id);
-        if (isNew) overlay.toast(t('toast.noteCreated'));
+        if (auth.current() && !persistLocked) {
+          void flushCloudSyncNow().then((ok) => {
+            if (ok) overlay.toast(isNew ? `${t('toast.noteCreated')} · ${t('toast.noteSavedDb')}` : t('toast.noteSavedDb'));
+            else overlay.toast(t('ui.profile.cloudSavedErr'));
+          });
+        } else if (isNew) {
+          overlay.toast(t('toast.noteCreated'));
+        }
       });
   };
 
@@ -1964,23 +1971,29 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   // O primeiro flush após uma mudança agenda o PUT para +3 s; flushs
   // subsequentes são absorvidos (o snapshot é lido no momento do PUT).
   // (cloudSyncTimer é declarado lá em cima: o muro de logout precisa cancelá-lo)
+  const flushCloudSyncNow = async (): Promise<boolean> => {
+    if (cloudSyncTimer) {
+      window.clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = 0;
+    }
+    if (!auth.current() || persistLocked) return false;
+    const snap = world.toSnapshot();
+    if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return false;
+    await repo.saveScene(snap).catch(() => {});
+    return auth.putRemoteScene(snap);
+  };
+
   const queueCloudSync = () => {
     if (!auth.current()) return;
     if (persistLocked) return; // muro de pé: não subir snapshot zerado
     if (cloudSyncTimer) return; // já há um PUT agendado — não resetar
     cloudSyncTimer = window.setTimeout(() => {
       cloudSyncTimer = 0;
-      if (persistLocked) return; // logout entre agendar e disparar
-      const snap = world.toSnapshot();
-      if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return;
-      void auth
-        .putRemoteScene(snap)
-        .then((ok) => {
-          if (!ok) {
-            console.warn('sync na nuvem falhou (seguindo em modo local)');
-            overlay.toast(t('ui.profile.cloudSavedErr'));
-          }
-        });
+      void flushCloudSyncNow().then((ok) => {
+        if (!ok && auth.current() && !persistLocked) {
+          console.warn('sync na nuvem falhou (seguindo em modo local)');
+        }
+      });
     }, 3000);
   };
 
