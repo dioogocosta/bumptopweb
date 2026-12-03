@@ -125,6 +125,15 @@ export async function ensureSchema(db: D1Like): Promise<void> {
     )`,
   ).run();
   await db.prepare(
+    `CREATE TABLE IF NOT EXISTS tron_room_players (
+      room_code TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      state_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (room_code, user_id)
+    )`,
+  ).run();
+  await db.prepare(
     `CREATE TABLE IF NOT EXISTS tron_match_history (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,

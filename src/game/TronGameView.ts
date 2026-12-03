@@ -462,6 +462,10 @@ export class TronGameView {
       if (vis) {
         vis.bank = side === 'left' ? 0.36 : -0.36;
       }
+      if (this.engine.mode === 'online' && !this.onlineFinished && !this.onlineSyncInFlight) {
+        this.onlineSyncTimer = 0;
+        void this.pollOnlineSync();
+      }
     }
   }
 
@@ -565,8 +569,17 @@ export class TronGameView {
       vis.group.position.set(c.x, 0, c.z);
     }
 
+    const activeSegIds = new Set<number>();
     for (const seg of this.engine.segments) {
+      activeSegIds.add(seg.id);
       this.updateTrailMesh(seg);
+    }
+    for (const [id, mesh] of this.trailMeshes.entries()) {
+      if (!activeSegIds.has(id)) {
+        this.gameGroup.remove(mesh);
+        mesh.geometry.dispose();
+        this.trailMeshes.delete(id);
+      }
     }
   }
 
@@ -770,6 +783,10 @@ export class TronGameView {
         if (ev.type === 'crash') {
           this.spawnExplosion(ev.x, ev.z, ev.color);
           this.updateHud();
+          if (this.engine.mode === 'online' && !this.onlineSyncInFlight) {
+            this.onlineSyncTimer = 0;
+            void this.pollOnlineSync();
+          }
         }
       }
 
@@ -787,10 +804,10 @@ export class TronGameView {
       }
     }
 
-    // Sincroniza estado multiplayer online (~130ms durante o jogo, ~1s aguardando recomeço)
+    // Sincroniza estado multiplayer online (~65ms durante o jogo, ~1s aguardando recomeço)
     if (this.engine.mode === 'online' && this.onlineOpts) {
       this.onlineSyncTimer += dt;
-      const interval = this.onlineFinished ? 1.0 : 0.13;
+      const interval = this.onlineFinished ? 1.0 : 0.065;
       if (this.onlineSyncTimer >= interval && !this.onlineSyncInFlight) {
         this.onlineSyncTimer = 0;
         void this.pollOnlineSync();
@@ -811,8 +828,17 @@ export class TronGameView {
       }
     }
 
+    const activeSegIds = new Set<number>();
     for (const seg of this.engine.segments) {
+      activeSegIds.add(seg.id);
       this.updateTrailMesh(seg);
+    }
+    for (const [id, mesh] of this.trailMeshes.entries()) {
+      if (!activeSegIds.has(id)) {
+        this.gameGroup.remove(mesh);
+        mesh.geometry.dispose();
+        this.trailMeshes.delete(id);
+      }
     }
 
     for (let i = this.shards.length - 1; i >= 0; i--) {

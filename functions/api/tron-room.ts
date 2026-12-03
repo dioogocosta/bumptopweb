@@ -122,12 +122,53 @@ function computeStandings(players: RoomPlayer[]) {
   }));
 }
 
-function formatRoomResponse(row: RoomRow, currentUserId: string) {
+async function loadMergedPlayers(db: D1Like, row: RoomRow): Promise<RoomPlayer[]> {
   let players: RoomPlayer[] = [];
   try {
     players = JSON.parse(row.players_json) as RoomPlayer[];
   } catch {
-    players = [];
+    return [];
+  }
+  if (row.status !== 'playing') return players;
+  const pRows = await db
+    .prepare(`SELECT user_id, state_json FROM tron_room_players WHERE room_code = ?`)
+    .bind(row.code)
+    .all<{ user_id: string; state_json: string }>();
+  const byUser = new Map<string, Partial<RoomPlayer>>();
+  for (const r of pRows.results ?? []) {
+    try {
+      byUser.set(r.user_id, JSON.parse(r.state_json) as Partial<RoomPlayer>);
+    } catch {
+      // ignore
+    }
+  }
+  return players.map((p) => {
+    const live = byUser.get(p.userId);
+    if (!live) return p;
+    if ((live.round ?? 1) !== (p.round ?? 1) || (live.matchGen ?? 1) !== (p.matchGen ?? 1)) return p;
+    if ((live.updatedAt ?? 0) < p.updatedAt) return p;
+    return {
+      ...p,
+      x: typeof live.x === 'number' ? live.x : p.x,
+      z: typeof live.z === 'number' ? live.z : p.z,
+      dir: typeof live.dir === 'number' ? live.dir : p.dir,
+      alive: typeof live.alive === 'boolean' ? live.alive : p.alive,
+      score: typeof live.score === 'number' ? live.score : p.score,
+      crashedAt: live.crashedAt !== undefined ? live.crashedAt : p.crashedAt,
+      segments: Array.isArray(live.segments) ? live.segments : p.segments,
+      updatedAt: live.updatedAt ?? p.updatedAt,
+    };
+  });
+}
+
+function formatRoomResponse(row: RoomRow, currentUserId: string, overridePlayers?: RoomPlayer[]) {
+  let players: RoomPlayer[] = overridePlayers ?? [];
+  if (!overridePlayers) {
+    try {
+      players = JSON.parse(row.players_json) as RoomPlayer[];
+    } catch {
+      players = [];
+    }
   }
   const round = players.reduce((m, p) => Math.max(m, p.round ?? 1), 1);
   const matchGen = players.reduce((m, p) => Math.max(m, p.matchGen ?? 1), 1);
@@ -212,7 +253,8 @@ export const onRequestGet = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     const row = await db.prepare(`SELECT * FROM tron_rooms WHERE code = ?`).bind(code).first<RoomRow>();
     if (!row) return json({ error: 'ROOM_NOT_FOUND' }, 404);
 
-    return json({ room: formatRoomResponse(row, user.userId) });
+    const merged = await loadMergedPlayers(db, row);
+    return json({ room: formatRoomResponse(row, user.userId, merged) });
   } catch (e) {
     console.warn('tron-room get error', e);
     return json({ error: 'AUTH_UNAVAILABLE' }, 500);
@@ -337,6 +379,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
         matchGen: nextGen,
         updatedAt: now,
       }));
+      await db.prepare(`DELETE FROM tron_room_players WHERE room_code = ?`).bind(code).run();
       await db
         .prepare(`UPDATE tron_rooms SET status = 'playing', players_json = ?, updated_at = ? WHERE code = ?`)
         .bind(JSON.stringify(players), now, code)
@@ -351,28 +394,41 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       const reqRound = body.round === undefined ? currentRound : Number(body.round);
       const reqMatchGen = body.matchGen === undefined ? currentMatchGen : Number(body.matchGen);
 
-      const me = players.find((p) => p.userId === user.userId);
-      if (me && row.status === 'playing' && reqRound === currentRound && reqMatchGen === currentMatchGen) {
-        if (typeof body.x === 'number') me.x = body.x;
-        if (typeof body.z === 'number') me.z = body.z;
-        if (typeof body.dir === 'number') me.dir = body.dir;
-        if (typeof body.score === 'number') me.score = body.score;
-        if (Array.isArray(body.segments)) {
-          me.segments = (body.segments as Array<{ x1: number; z1: number; x2: number; z2: number }>).slice(-120);
-        }
-        if (body.alive === false && me.alive) {
-          me.alive = false;
-          me.crashedAt = now;
-        }
-        me.updatedAt = now;
+      const meBase = players.find((p) => p.userId === user.userId);
+      if (meBase && row.status === 'playing' && reqRound === currentRound && reqMatchGen === currentMatchGen) {
+        const liveState = {
+          x: typeof body.x === 'number' ? body.x : meBase.x,
+          z: typeof body.z === 'number' ? body.z : meBase.z,
+          dir: typeof body.dir === 'number' ? body.dir : meBase.dir,
+          score: typeof body.score === 'number' ? body.score : meBase.score,
+          segments: Array.isArray(body.segments)
+            ? (body.segments as Array<{ x1: number; z1: number; x2: number; z2: number }>).slice(-160)
+            : meBase.segments,
+          alive: body.alive === false ? false : true,
+          crashedAt: body.alive === false ? now : null,
+          round: currentRound,
+          matchGen: currentMatchGen,
+          updatedAt: now,
+        };
+        await db
+          .prepare(
+            `INSERT INTO tron_room_players (room_code, user_id, state_json, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(room_code, user_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`,
+          )
+          .bind(code, user.userId, JSON.stringify(liveState), now)
+          .run();
       }
 
+      // Lê estado atômico combinado de todos os jogadores (sem sobrescrita concorrente)
+      let mergedPlayers = await loadMergedPlayers(db, row);
       let nextStatus = row.status;
-      if (row.status === 'playing' && players.length >= 2) {
-        const aliveCount = players.filter((p) => p.alive).length;
+      let statusChanged = false;
+      if (row.status === 'playing' && mergedPlayers.length >= 2) {
+        const aliveCount = mergedPlayers.filter((p) => p.alive).length;
         if (aliveCount <= 1) {
-          // Vencedor do round atual
-          const roundOrdered = [...players].sort((a, b) => {
+          statusChanged = true;
+          const roundOrdered = [...mergedPlayers].sort((a, b) => {
             if (a.alive !== b.alive) return a.alive ? -1 : 1;
             return (b.crashedAt ?? Number.MAX_SAFE_INTEGER) - (a.crashedAt ?? Number.MAX_SAFE_INTEGER);
           });
@@ -380,13 +436,13 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
           if (roundWinner) {
             roundWinner.roundWins = (roundWinner.roundWins ?? 0) + 1;
           }
-          const maxWins = players.reduce((m, p) => Math.max(m, p.roundWins ?? 0), 0);
+          const maxWins = mergedPlayers.reduce((m, p) => Math.max(m, p.roundWins ?? 0), 0);
           if (maxWins >= 2 || currentRound >= 3) {
             nextStatus = 'finished';
-            await recordMatchHistory(db, `${code}_m${currentMatchGen}`, players);
+            await recordMatchHistory(db, `${code}_m${currentMatchGen}`, mergedPlayers);
           } else {
             const nextRound = currentRound + 1;
-            players = players.map((p) => ({
+            mergedPlayers = mergedPlayers.map((p) => ({
               ...p,
               alive: true,
               crashedAt: null,
@@ -395,15 +451,18 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
               updatedAt: now,
             }));
           }
+          await db.prepare(`DELETE FROM tron_room_players WHERE room_code = ?`).bind(code).run();
+          await db
+            .prepare(`UPDATE tron_rooms SET status = ?, players_json = ?, updated_at = ? WHERE code = ?`)
+            .bind(nextStatus, JSON.stringify(mergedPlayers), now, code)
+            .run();
         }
       }
 
-      await db
-        .prepare(`UPDATE tron_rooms SET status = ?, players_json = ?, updated_at = ? WHERE code = ?`)
-        .bind(nextStatus, JSON.stringify(players), now, code)
-        .run();
-      const updated = await db.prepare(`SELECT * FROM tron_rooms WHERE code = ?`).bind(code).first<RoomRow>();
-      return json({ room: formatRoomResponse(updated!, user.userId) });
+      const freshRow = statusChanged
+        ? await db.prepare(`SELECT * FROM tron_rooms WHERE code = ?`).bind(code).first<RoomRow>()
+        : row;
+      return json({ room: formatRoomResponse(freshRow!, user.userId, mergedPlayers) });
     }
 
     return json({ error: 'BAD_ACTION' }, 400);

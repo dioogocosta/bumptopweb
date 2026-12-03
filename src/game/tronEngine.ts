@@ -231,23 +231,53 @@ export class TronEngine {
   ): void {
     const c = this.cycles.find((x) => x.id === id);
     if (!c || c.isPlayer) return;
-    c.x = state.x;
-    c.z = state.z;
+    const dist = Math.hypot(state.x - c.x, state.z - c.z);
+    if (dist < 4.5 && c.dir === state.dir) {
+      c.x += (state.x - c.x) * 0.5;
+      c.z += (state.z - c.z) * 0.5;
+    } else {
+      c.x = state.x;
+      c.z = state.z;
+    }
     c.dir = state.dir;
     c.alive = state.alive;
 
-    // Substitui segmentos desse jogador remoto pelos mais recentes da rede
-    this.segments = this.segments.filter((s) => s.ownerId !== id);
-    for (const seg of state.segments) {
-      this.segments.push({
-        id: this.nextSegId++,
-        ownerId: id,
-        color: c.color,
-        x1: seg.x1,
-        z1: seg.z1,
-        x2: seg.x2,
-        z2: seg.z2,
-      });
+    // Atualiza segmentos em lugar para evitar recriar dezenas de malhas 3D a cada pacote
+    const existing = this.segments.filter((s) => s.ownerId === id);
+    if (existing.length <= state.segments.length) {
+      for (let i = 0; i < existing.length; i++) {
+        const dst = existing[i]!;
+        const src = state.segments[i]!;
+        dst.x1 = src.x1;
+        dst.z1 = src.z1;
+        dst.x2 = src.x2;
+        dst.z2 = src.z2;
+      }
+      for (let i = existing.length; i < state.segments.length; i++) {
+        const src = state.segments[i]!;
+        this.segments.push({
+          id: this.nextSegId++,
+          ownerId: id,
+          color: c.color,
+          x1: src.x1,
+          z1: src.z1,
+          x2: src.x2,
+          z2: src.z2,
+        });
+      }
+    } else {
+      this.segments = this.segments.filter((s) => s.ownerId !== id);
+      for (const seg of state.segments) {
+        this.segments.push({
+          id: this.nextSegId++,
+          ownerId: id,
+          color: c.color,
+          x1: seg.x1,
+          z1: seg.z1,
+          x2: seg.x2,
+          z2: seg.z2,
+        });
+      }
     }
   }
 
