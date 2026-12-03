@@ -4752,6 +4752,7 @@ export class DomOverlay implements IOverlay {
         if (draft.text.trim() === '' && draft.title.trim() === '' && draft.drawing === null) {
           const raw = htmlToNoteMd(editor.innerHTML).trim();
           if (raw !== '') draft.text = raw;
+          else if (editor.innerText.trim() !== '') draft.text = editor.innerText.trim();
         }
         backdrop.remove();
         document.removeEventListener('keydown', onKey);

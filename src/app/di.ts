@@ -1815,6 +1815,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
             launchingTron = true;
             overlayRoot.style.display = 'none';
             if (prevShowNames) world.setShowNames(false);
+            const prevPersistLocked = persistLocked;
+            persistLocked = true;
             void import('../game/TronGameView')
               .then(({ TronGameView }) => {
                 if (activeTronGame) activeTronGame.dispose();
@@ -1844,11 +1846,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                   onExit: () => {
                     activeTronGame = null;
                     launchingTron = false;
+                    persistLocked = prevPersistLocked;
                     overlayRoot.style.display = '';
                     if (prevShowNames) world.setShowNames(true);
                     if (wasInBuilding) buildingView.show();
                   },
                 });
+              })
+              .catch(() => {
+                persistLocked = prevPersistLocked;
               })
               .finally(() => {
                 launchingTron = false;
@@ -1963,8 +1969,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       // PR4.16 — muro de pé (logout): o mundo em memória está zerado; nada
       // sobe nem desce da nuvem senão o PUT apagaria a cena da conta.
       if (persistLocked) return;
+      if (document.querySelector('.note-rich-backdrop, .note-editor')) return;
       const remote = await auth.getRemoteScene();
       if (persistLocked || forceWall) return; // saiu do sistema no meio do fetch
+      if (document.querySelector('.note-rich-backdrop, .note-editor')) return;
       if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {
         world.loadSnapshot(remote);
         await repo.saveScene(world.toSnapshot()).catch(() => {});
@@ -1982,28 +1990,38 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   auth.onChanged((session) => {
     if (session) onLogin();
   });
-  // Resume do cookie (recarregou a página logado): restaura a cena da conta
+  // Atualiza o badge de sessão (o carregamento inicial da cena já ocorre em initUserBuilding)
   void auth.getSession().then((s) => {
     overlay.setAuthState(s);
-    if (s) onLogin();
   });
 
-  // Sync por snapshot (spec PR27): PUT com debounce. O flush do loop roda a
-  // cada 2 s, então NÃO resetamos o timer se já houver um PUT agendado —
-  // senão o timer nunca expiraria (2s < 3s) e a nuvem nunca receberia nada.
-  // O primeiro flush após uma mudança agenda o PUT para +3 s; flushs
-  // subsequentes são absorvidos (o snapshot é lido no momento do PUT).
-  // (cloudSyncTimer é declarado lá em cima: o muro de logout precisa cancelá-lo)
+  // Sync por snapshot (spec PR27): PUT com debounce e fila serializada para evitar
+  // que um PUT antigo sobrescreva uma edição mais recente.
+  let cloudSyncInFlight = false;
+  let cloudSyncQueued = false;
   const flushCloudSyncNow = async (): Promise<boolean> => {
     if (cloudSyncTimer) {
       window.clearTimeout(cloudSyncTimer);
       cloudSyncTimer = 0;
     }
     if (!auth.current() || persistLocked) return false;
-    const snap = world.toSnapshot();
-    if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return false;
-    await repo.saveScene(snap).catch(() => {});
-    return auth.putRemoteScene(snap);
+    if (cloudSyncInFlight) {
+      cloudSyncQueued = true;
+      return true;
+    }
+    cloudSyncInFlight = true;
+    try {
+      const snap = world.toSnapshot();
+      if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return false;
+      await repo.saveScene(snap).catch(() => {});
+      return await auth.putRemoteScene(snap);
+    } finally {
+      cloudSyncInFlight = false;
+      if (cloudSyncQueued) {
+        cloudSyncQueued = false;
+        void flushCloudSyncNow();
+      }
+    }
   };
 
   const queueCloudSync = () => {
