@@ -33,6 +33,9 @@ export interface RoomPlayer {
   crashedAt: number | null;
   segments: Array<{ x1: number; z1: number; x2: number; z2: number }>;
   updatedAt: number;
+  round?: number;
+  roundWins?: number;
+  matchGen?: number;
 }
 
 interface RoomRow {
@@ -95,8 +98,11 @@ function sanitizeNick(raw: unknown, fallback: string): string {
 }
 
 function computeStandings(players: RoomPlayer[]) {
-  // Último sobrevivente = 1º lugar (vencedor). Entre os que bateram, quem durou mais fica na frente.
+  // Melhor de 3: ordena por vitórias de round, depois último sobrevivente / maior tempo vivo / pontuação.
   const ordered = [...players].sort((a, b) => {
+    const wa = a.roundWins ?? 0;
+    const wb = b.roundWins ?? 0;
+    if (wa !== wb) return wb - wa;
     if (a.alive && !b.alive) return -1;
     if (!a.alive && b.alive) return 1;
     const ca = a.crashedAt ?? Number.MAX_SAFE_INTEGER;
@@ -111,6 +117,7 @@ function computeStandings(players: RoomPlayer[]) {
     color: p.color,
     alive: p.alive,
     score: p.score + (ordered.length - idx) * 200,
+    roundWins: p.roundWins ?? 0,
     isWinner: idx === 0,
   }));
 }
@@ -122,9 +129,13 @@ function formatRoomResponse(row: RoomRow, currentUserId: string) {
   } catch {
     players = [];
   }
+  const round = players.reduce((m, p) => Math.max(m, p.round ?? 1), 1);
+  const matchGen = players.reduce((m, p) => Math.max(m, p.matchGen ?? 1), 1);
   return {
     code: row.code,
     status: row.status,
+    round,
+    matchGen,
     maxPlayers: row.max_players,
     taigaProject: row.taiga_project,
     taigaBoxName: row.taiga_box_name,
@@ -307,8 +318,12 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       return json({ room: formatRoomResponse(updated!, user.userId) });
     }
 
-    if (action === 'start') {
-      if (row.host_user_id !== user.userId) return json({ error: 'FORBIDDEN' }, 403);
+    if (action === 'start' || action === 'restart') {
+      if (action === 'start' && row.host_user_id !== user.userId) return json({ error: 'FORBIDDEN' }, 403);
+      const nextGen =
+        action === 'restart'
+          ? players.reduce((m, p) => Math.max(m, p.matchGen ?? 1), 1) + 1
+          : players.reduce((m, p) => Math.max(m, p.matchGen ?? 1), 1);
       players = players.map((p, idx) => ({
         ...p,
         slot: idx,
@@ -317,6 +332,9 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
         score: 0,
         crashedAt: null,
         segments: [],
+        round: 1,
+        roundWins: 0,
+        matchGen: nextGen,
         updatedAt: now,
       }));
       await db
@@ -328,8 +346,13 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     }
 
     if (action === 'sync') {
+      const currentRound = players.reduce((m, p) => Math.max(m, p.round ?? 1), 1);
+      const currentMatchGen = players.reduce((m, p) => Math.max(m, p.matchGen ?? 1), 1);
+      const reqRound = body.round === undefined ? currentRound : Number(body.round);
+      const reqMatchGen = body.matchGen === undefined ? currentMatchGen : Number(body.matchGen);
+
       const me = players.find((p) => p.userId === user.userId);
-      if (me && row.status === 'playing') {
+      if (me && row.status === 'playing' && reqRound === currentRound && reqMatchGen === currentMatchGen) {
         if (typeof body.x === 'number') me.x = body.x;
         if (typeof body.z === 'number') me.z = body.z;
         if (typeof body.dir === 'number') me.dir = body.dir;
@@ -348,8 +371,30 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       if (row.status === 'playing' && players.length >= 2) {
         const aliveCount = players.filter((p) => p.alive).length;
         if (aliveCount <= 1) {
-          nextStatus = 'finished';
-          await recordMatchHistory(db, code, players);
+          // Vencedor do round atual
+          const roundOrdered = [...players].sort((a, b) => {
+            if (a.alive !== b.alive) return a.alive ? -1 : 1;
+            return (b.crashedAt ?? Number.MAX_SAFE_INTEGER) - (a.crashedAt ?? Number.MAX_SAFE_INTEGER);
+          });
+          const roundWinner = roundOrdered[0];
+          if (roundWinner) {
+            roundWinner.roundWins = (roundWinner.roundWins ?? 0) + 1;
+          }
+          const maxWins = players.reduce((m, p) => Math.max(m, p.roundWins ?? 0), 0);
+          if (maxWins >= 2 || currentRound >= 3) {
+            nextStatus = 'finished';
+            await recordMatchHistory(db, `${code}_m${currentMatchGen}`, players);
+          } else {
+            const nextRound = currentRound + 1;
+            players = players.map((p) => ({
+              ...p,
+              alive: true,
+              crashedAt: null,
+              segments: [],
+              round: nextRound,
+              updatedAt: now,
+            }));
+          }
         }
       }
 

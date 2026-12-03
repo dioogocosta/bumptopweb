@@ -18,6 +18,9 @@ export interface TronOnlinePlayer {
   crashedAt: number | null;
   segments: Array<{ x1: number; z1: number; x2: number; z2: number }>;
   updatedAt: number;
+  round?: number;
+  roundWins?: number;
+  matchGen?: number;
 }
 
 export interface TronStanding {
@@ -27,12 +30,15 @@ export interface TronStanding {
   color: string;
   alive: boolean;
   score: number;
+  roundWins?: number;
   isWinner: boolean;
 }
 
 export interface TronOnlineRoom {
   code: string;
   status: 'lobby' | 'playing' | 'finished';
+  round?: number;
+  matchGen?: number;
   maxPlayers: number;
   taigaProject: string | null;
   taigaBoxName: string | null;
@@ -83,14 +89,14 @@ function buildHeaders(auth?: TronAuthHeaders): HeadersInit {
 export function buildWhatsAppShareUrl(roomCode: string, standings: TronStanding[]): string {
   const winner = standings.find((s) => s.isWinner) ?? standings[0];
   const lines: string[] = [
-    `🏍️ *TRON Light Cycles — BumpTop 3D*`,
+    `🏍️ *TRON Light Cycles — BumpTop 3D (Melhor de 3)*`,
     `🔑 Sala: *${roomCode}*`,
-    winner ? `🏆 *Vencedor: ${winner.nickname}* (${winner.score} pts)` : '',
+    winner ? `🏆 *Vencedor: ${winner.nickname}* (${winner.roundWins ?? 0}V · ${winner.score} pts)` : '',
     ``,
-    `📊 *Ranking da Partida (por sobrevivência):*`,
+    `📊 *Ranking da Partida:*`,
     ...standings.map((s) => {
       const medal = s.placement <= 3 ? ['🥇', '🥈', '🥉'][s.placement - 1] : `${s.placement}º`;
-      return `${medal} ${s.nickname} — ${s.score} pts`;
+      return `${medal} ${s.nickname} — ${s.roundWins ?? 0}V · ${s.score} pts`;
     }),
   ].filter(Boolean);
   return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
@@ -192,6 +198,25 @@ export async function startTronRoom(code: string, auth?: TronAuthHeaders): Promi
   }
 }
 
+export async function restartTronRoom(code: string, auth?: TronAuthHeaders): Promise<TronOnlineRoom | null> {
+  try {
+    const res = await fetch('/api/tron-room', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: buildHeaders(auth),
+      body: JSON.stringify({ action: 'restart', code }),
+    });
+    if ((res.status === 404 && !res.headers.get('content-type')?.includes('application/json')) || res.status === 503) {
+      return localRestartRoom(code, auth?.localUserId || 'local-host');
+    }
+    if (!res.ok) return null;
+    const data = (await res.json()) as { room: TronOnlineRoom };
+    return data.room;
+  } catch {
+    return localRestartRoom(code, auth?.localUserId || 'local-host');
+  }
+}
+
 export async function syncTronRoom(opts: {
   code: string;
   x: number;
@@ -200,6 +225,8 @@ export async function syncTronRoom(opts: {
   alive: boolean;
   score: number;
   segments: Array<{ x1: number; z1: number; x2: number; z2: number }>;
+  round?: number;
+  matchGen?: number;
   auth?: TronAuthHeaders;
 }): Promise<TronOnlineRoom | null> {
   try {
@@ -216,6 +243,8 @@ export async function syncTronRoom(opts: {
         alive: opts.alive,
         score: opts.score,
         segments: opts.segments,
+        round: opts.round,
+        matchGen: opts.matchGen,
       }),
     });
     if ((res.status === 404 && !res.headers.get('content-type')?.includes('application/json')) || res.status === 503) {
@@ -360,6 +389,42 @@ function localStartRoom(code: string, uid: string): TronOnlineRoom | null {
   const room = rooms[code];
   if (!room) return null;
   room.status = 'playing';
+  room.round = 1;
+  room.matchGen = room.matchGen ?? 1;
+  room.players = room.players.map((p) => ({
+    ...p,
+    alive: true,
+    score: 0,
+    crashedAt: null,
+    segments: [],
+    round: 1,
+    roundWins: 0,
+    matchGen: room.matchGen,
+  }));
+  room.updatedAt = Date.now();
+  writeLocalRooms(rooms);
+  return { ...room, isHost: room.hostUserId === uid, myUserId: uid };
+}
+
+function localRestartRoom(code: string, uid: string): TronOnlineRoom | null {
+  const rooms = readLocalRooms();
+  const room = rooms[code];
+  if (!room) return null;
+  const nextGen = (room.matchGen ?? 1) + 1;
+  room.status = 'playing';
+  room.round = 1;
+  room.matchGen = nextGen;
+  room.standings = [];
+  room.players = room.players.map((p) => ({
+    ...p,
+    alive: true,
+    score: 0,
+    crashedAt: null,
+    segments: [],
+    round: 1,
+    roundWins: 0,
+    matchGen: nextGen,
+  }));
   room.updatedAt = Date.now();
   writeLocalRooms(rooms);
   return { ...room, isHost: room.hostUserId === uid, myUserId: uid };
@@ -373,6 +438,8 @@ function localSyncRoom(opts: {
   alive: boolean;
   score: number;
   segments: Array<{ x1: number; z1: number; x2: number; z2: number }>;
+  round?: number;
+  matchGen?: number;
   auth?: TronAuthHeaders;
 }): TronOnlineRoom | null {
   const rooms = readLocalRooms();
@@ -380,8 +447,12 @@ function localSyncRoom(opts: {
   if (!room) return null;
   const uid = opts.auth?.localUserId || 'local-host';
   const now = Date.now();
+  const curRound = room.round ?? 1;
+  const curGen = room.matchGen ?? 1;
+  const reqRound = opts.round ?? curRound;
+  const reqGen = opts.matchGen ?? curGen;
   const me = room.players.find((p) => p.userId === uid);
-  if (me && room.status === 'playing') {
+  if (me && room.status === 'playing' && reqRound === curRound && reqGen === curGen) {
     me.x = opts.x;
     me.z = opts.z;
     me.dir = opts.dir;
@@ -396,24 +467,47 @@ function localSyncRoom(opts: {
   if (room.status === 'playing' && room.players.length >= 2) {
     const aliveCount = room.players.filter((p) => p.alive).length;
     if (aliveCount <= 1) {
-      room.status = 'finished';
-      const sorted = [...room.players].sort((a, b) => {
+      const rSorted = [...room.players].sort((a, b) => {
         if (a.alive !== b.alive) return a.alive ? -1 : 1;
         return (b.crashedAt ?? Number.MAX_SAFE_INTEGER) - (a.crashedAt ?? Number.MAX_SAFE_INTEGER);
       });
-      room.standings = sorted.map((p, idx) => ({
-        placement: idx + 1,
-        userId: p.userId,
-        nickname: p.nickname,
-        color: p.color,
-        alive: p.alive,
-        score: p.score + (sorted.length - idx) * 200,
-        isWinner: idx === 0,
-      }));
+      const rWinner = rSorted[0];
+      if (rWinner) rWinner.roundWins = (rWinner.roundWins ?? 0) + 1;
+      const maxWins = room.players.reduce((m, p) => Math.max(m, p.roundWins ?? 0), 0);
+      if (maxWins >= 2 || curRound >= 3) {
+        room.status = 'finished';
+        const sorted = [...room.players].sort((a, b) => {
+          const wa = a.roundWins ?? 0;
+          const wb = b.roundWins ?? 0;
+          if (wa !== wb) return wb - wa;
+          if (a.alive !== b.alive) return a.alive ? -1 : 1;
+          return (b.crashedAt ?? Number.MAX_SAFE_INTEGER) - (a.crashedAt ?? Number.MAX_SAFE_INTEGER);
+        });
+        room.standings = sorted.map((p, idx) => ({
+          placement: idx + 1,
+          userId: p.userId,
+          nickname: p.nickname,
+          color: p.color,
+          alive: p.alive,
+          score: p.score + (sorted.length - idx) * 200,
+          roundWins: p.roundWins ?? 0,
+          isWinner: idx === 0,
+        }));
+      } else {
+        const nextRound = curRound + 1;
+        room.round = nextRound;
+        room.players = room.players.map((p) => ({
+          ...p,
+          alive: true,
+          crashedAt: null,
+          segments: [],
+          round: nextRound,
+        }));
+      }
     }
   }
   if (room.status === 'finished' && room.standings.length > 0) {
-    localRecordHistory(room.code, uid, room.standings);
+    localRecordHistory(`${room.code}_m${curGen}`, uid, room.standings);
   }
   room.updatedAt = now;
   writeLocalRooms(rooms);

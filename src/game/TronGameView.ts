@@ -16,6 +16,8 @@ import { t } from '@core/i18n/i18n';
 import { renderTronRankingBox, type TronRankingResponse } from './tronRanking';
 import {
   buildWhatsAppShareUrl,
+  fetchTronRoom,
+  restartTronRoom,
   syncTronRoom,
   type TronAuthHeaders,
   type TronOnlineRoom,
@@ -110,6 +112,8 @@ export class TronGameView {
   private onlineSyncTimer = 0;
   private onlineSyncInFlight = false;
   private onlineFinished = false;
+  private onlineRound = 1;
+  private onlineMatchGen = 1;
   private maxLevelReached = 1;
 
   private camPos = new THREE.Vector3();
@@ -133,6 +137,10 @@ export class TronGameView {
     this.onExitCb = host.onExit;
     this.rankingOpts = host.rankingOpts;
     this.onlineOpts = host.onlineOpts;
+    if (host.onlineOpts?.room) {
+      this.onlineRound = host.onlineOpts.room.round ?? 1;
+      this.onlineMatchGen = host.onlineOpts.room.matchGen ?? 1;
+    }
     this.splitOrientation = host.splitOrientation ?? 'vertical';
 
     // Salva o snapshot pré-jogo para restaurar os papéis/itens ao sair
@@ -476,7 +484,34 @@ export class TronGameView {
     this.playSynthTone(520, 0.1, 'sawtooth');
   }
 
+  private startOnlineRound(round: number, matchGen: number): void {
+    this.onlineRound = round;
+    this.onlineMatchGen = matchGen;
+    this.onlineFinished = false;
+    this.clearArenaVisuals();
+    this.engine.resetRound();
+    this.syncVisualsFromEngine();
+    this.snapCameraToPlayer();
+    this.statusRankingEl.style.display = 'none';
+    this.statusOverlay.style.display = 'none';
+    this.nextBtn.style.display = '';
+    this.nextBtn.disabled = false;
+    this.updateHud();
+    this.playSynthTone(520, 0.12, 'triangle');
+  }
+
   private advanceOrRetry(): void {
+    if (this.engine.mode === 'online' && this.onlineOpts) {
+      this.nextBtn.disabled = true;
+      void restartTronRoom(this.onlineOpts.room.code, this.onlineOpts.auth).then((room) => {
+        this.nextBtn.disabled = false;
+        if (!room || this.disposed) return;
+        this.onlineOpts!.room = room;
+        this.engine.score = 0;
+        this.startOnlineRound(room.round ?? 1, room.matchGen ?? this.onlineMatchGen + 1);
+      });
+      return;
+    }
     if (this.engine.mode === 'solo') {
       if (this.engine.status === 'won') {
         this.engine.level += 1;
@@ -662,8 +697,11 @@ export class TronGameView {
     if (this.engine.mode === 'online') {
       const aliveCount = this.engine.cycles.filter((c) => c.alive).length;
       const code = this.onlineOpts?.room.code ?? '';
-      this.levelEl.textContent = `ONLINE · SALA ${code}`;
-      this.botsEl.textContent = `${t('ui.tron.alivePlayers')}: ${aliveCount}/${this.engine.cycles.length}`;
+      const winsStr = (this.onlineOpts?.room.players ?? [])
+        .map((p) => `${p.nickname}: ${p.roundWins ?? 0}`)
+        .join(' · ');
+      this.levelEl.textContent = `ONLINE · SALA ${code} · ROUND ${this.onlineRound}/3`;
+      this.botsEl.textContent = winsStr || `${t('ui.tron.alivePlayers')}: ${aliveCount}/${this.engine.cycles.length}`;
       this.scoreEl.textContent = `SCORE : ${this.engine.score}`;
       return;
     }
@@ -749,10 +787,11 @@ export class TronGameView {
       }
     }
 
-    // Sincroniza estado multiplayer online (~130ms)
-    if (this.engine.mode === 'online' && this.onlineOpts && !this.onlineFinished) {
+    // Sincroniza estado multiplayer online (~130ms durante o jogo, ~1s aguardando recomeço)
+    if (this.engine.mode === 'online' && this.onlineOpts) {
       this.onlineSyncTimer += dt;
-      if (this.onlineSyncTimer >= 0.13 && !this.onlineSyncInFlight) {
+      const interval = this.onlineFinished ? 1.0 : 0.13;
+      if (this.onlineSyncTimer >= interval && !this.onlineSyncInFlight) {
         this.onlineSyncTimer = 0;
         void this.pollOnlineSync();
       }
@@ -866,18 +905,30 @@ export class TronGameView {
     if (!me) return;
     this.onlineSyncInFlight = true;
     try {
-      const room = await syncTronRoom({
-        code: this.onlineOpts.room.code,
-        x: me.x,
-        z: me.z,
-        dir: me.dir,
-        alive: me.alive,
-        score: this.engine.score,
-        segments: this.engine.getLocalPlayerSegments(),
-        auth: this.onlineOpts.auth,
-      });
+      const room = this.onlineFinished
+        ? await fetchTronRoom(this.onlineOpts.room.code, this.onlineOpts.auth)
+        : await syncTronRoom({
+            code: this.onlineOpts.room.code,
+            x: me.x,
+            z: me.z,
+            dir: me.dir,
+            alive: me.alive,
+            score: this.engine.score,
+            segments: this.engine.getLocalPlayerSegments(),
+            round: this.onlineRound,
+            matchGen: this.onlineMatchGen,
+            auth: this.onlineOpts.auth,
+          });
       if (!room || this.disposed) return;
       this.onlineOpts.room = room;
+      const srvRound = room.round ?? 1;
+      const srvGen = room.matchGen ?? 1;
+      if (room.status === 'playing' && (srvGen > this.onlineMatchGen || srvRound > this.onlineRound)) {
+        if (srvGen > this.onlineMatchGen) this.engine.score = 0;
+        this.startOnlineRound(srvRound, srvGen);
+        return;
+      }
+      if (this.onlineFinished) return;
       for (const p of room.players) {
         if (p.userId !== room.myUserId) {
           const prevAlive = this.engine.cycles.find((c) => c.id === p.userId)?.alive;
@@ -921,7 +972,7 @@ export class TronGameView {
       ? `🏆 ${t('ui.tron.winnerBanner', { name: winner.nickname })}`
       : t('ui.tron.matchFinished');
     this.statusTitleEl.style.color = '#facc15';
-    this.statusSubEl.textContent = `${t('ui.tron.roomCodeLabel')}: ${roomCode}`;
+    this.statusSubEl.textContent = t('ui.tron.bestOf3Sub', { code: roomCode });
 
     this.statusRankingEl.style.display = 'block';
     this.statusRankingEl.textContent = '';
@@ -935,7 +986,7 @@ export class TronGameView {
       row.innerHTML =
         `<span>${medal}</span>` +
         `<span class="tron-ranking-nick">${s.nickname}</span>` +
-        `<span>${s.isWinner ? '🏆' : ''}</span>` +
+        `<span>${s.roundWins ?? 0}V ${s.isWinner ? '🏆' : ''}</span>` +
         `<span class="tron-ranking-score">${s.score} pts</span>`;
       list.appendChild(row);
     }
@@ -950,7 +1001,9 @@ export class TronGameView {
     waLink.textContent = `📲 ${t('ui.tron.shareWhatsApp')}`;
     this.statusRankingEl.appendChild(waLink);
 
-    this.nextBtn.style.display = 'none';
+    this.nextBtn.style.display = '';
+    this.nextBtn.disabled = false;
+    this.nextBtn.textContent = `↻ ${t('ui.tron.restartMatch')}`;
     this.statusOverlay.style.display = 'flex';
   }
 

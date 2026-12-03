@@ -5,6 +5,7 @@ import {
   createTronRoom,
   fetchTronMatchHistory,
   joinTronRoom,
+  restartTronRoom,
   startTronRoom,
   syncTronRoom,
 } from '../../src/game/tronMultiplayer';
@@ -63,8 +64,8 @@ describe('TRON Multiplayer Online (5 a 10 jogadores, código 5 dígitos, WhatsAp
     const started = await startTronRoom(room!.code, { localUserId: 'u1' });
     expect(started?.status).toBe('playing');
 
-    // Guest bate primeiro -> Host vence por sobrevivência
-    await syncTronRoom({
+    // Round 1: Guest bate primeiro -> Host vence Round 1 e avança para Round 2
+    const round1End = await syncTronRoom({
       code: room!.code,
       x: 10,
       z: 10,
@@ -72,6 +73,24 @@ describe('TRON Multiplayer Online (5 a 10 jogadores, código 5 dígitos, WhatsAp
       alive: false,
       score: 120,
       segments: [],
+      round: 1,
+      matchGen: 1,
+      auth: { localUserId: 'u2' },
+    });
+    expect(round1End?.status).toBe('playing');
+    expect(round1End?.round).toBe(2);
+
+    // Round 2: Guest bate novamente -> Host faz 2x0 e vence a melhor de 3
+    await syncTronRoom({
+      code: room!.code,
+      x: 10,
+      z: 10,
+      dir: 0,
+      alive: false,
+      score: 150,
+      segments: [],
+      round: 2,
+      matchGen: 1,
       auth: { localUserId: 'u2' },
     });
 
@@ -83,12 +102,15 @@ describe('TRON Multiplayer Online (5 a 10 jogadores, código 5 dígitos, WhatsAp
       alive: true,
       score: 480,
       segments: [],
+      round: 2,
+      matchGen: 1,
       auth: { localUserId: 'u1' },
     });
 
     expect(finished?.status).toBe('finished');
     expect(finished?.standings[0]?.nickname).toBe('HostFlynn');
     expect(finished?.standings[0]?.isWinner).toBe(true);
+    expect(finished?.standings[0]?.roundWins).toBe(2);
     expect(finished?.standings[1]?.nickname).toBe('GuestClu');
 
     const waUrl = buildWhatsAppShareUrl(room!.code, finished!.standings);
@@ -100,5 +122,10 @@ describe('TRON Multiplayer Online (5 a 10 jogadores, código 5 dígitos, WhatsAp
     expect(hist?.totalMatches).toBe(1);
     expect(hist?.totalWins).toBe(1);
     expect(hist?.history[0]?.placement).toBe(1);
+
+    const restarted = await restartTronRoom(room!.code, { localUserId: 'u1' });
+    expect(restarted?.status).toBe('playing');
+    expect(restarted?.round).toBe(1);
+    expect(restarted?.matchGen).toBe(2);
   });
 });
