@@ -2109,6 +2109,8 @@ export class DomOverlay implements IOverlay {
     cloudSync?: {
       checkCloud: () => Promise<{ ok: boolean; objects: number; notes: number; boxes: number }>;
       saveNow: () => Promise<{ ok: boolean; objects: number; notes: number }>;
+      listBackups?: () => Promise<Array<{ id: number; savedAt: number; objects: number; notes: number }>>;
+      restoreBackup?: (backupId: number) => Promise<{ ok: boolean; objects: number }>;
     };
   }): void {
     const existing = this.root.querySelector('.user-profile-modal');
@@ -2257,6 +2259,13 @@ export class DomOverlay implements IOverlay {
         saveNowBtn.className = 'user-profile-btn-outline';
         saveNowBtn.textContent = t('ui.profile.cloudSaveBtn');
 
+        const backupsList = document.createElement('div');
+        backupsList.className = 'tron-ranking-table';
+        backupsList.style.display = 'none';
+        backupsList.style.marginTop = '6px';
+        backupsList.style.maxHeight = '140px';
+        backupsList.style.overflowY = 'auto';
+
         const runCheck = async () => {
           verifyBtn.disabled = true;
           cloudStatus.textContent = t('ui.profile.cloudChecking');
@@ -2288,7 +2297,63 @@ export class DomOverlay implements IOverlay {
         });
 
         cloudActions.append(verifyBtn, saveNowBtn);
-        cloudSec.append(cloudTitle, cloudStatus, cloudActions);
+        if (spec.cloudSync.listBackups && spec.cloudSync.restoreBackup) {
+          const backupsBtn = document.createElement('button');
+          backupsBtn.type = 'button';
+          backupsBtn.className = 'user-profile-btn-outline';
+          backupsBtn.textContent = t('ui.profile.cloudBackupsBtn');
+          backupsBtn.addEventListener('click', () => {
+            if (backupsList.style.display !== 'none') {
+              backupsList.style.display = 'none';
+              return;
+            }
+            backupsList.style.display = 'block';
+            backupsList.textContent = '...';
+            void spec.cloudSync!.listBackups!().then((items) => {
+              backupsList.textContent = '';
+              if (items.length === 0) {
+                const emp = document.createElement('div');
+                emp.className = 'tron-ranking-empty';
+                emp.textContent = t('ui.profile.cloudBackupsEmpty');
+                backupsList.appendChild(emp);
+                return;
+              }
+              for (const b of items) {
+                const row = document.createElement('div');
+                row.className = 'tron-ranking-row';
+                const dt = new Date(b.savedAt).toLocaleString(undefined, {
+                  day: '2-digit',
+                  month: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                });
+                const info = document.createElement('span');
+                info.style.gridColumn = '1 / span 3';
+                info.textContent = `${dt} · ${b.objects} itens (${b.notes} notas)`;
+                const rBtn = document.createElement('button');
+                rBtn.type = 'button';
+                rBtn.className = 'tron-nick-save-btn';
+                rBtn.textContent = 'Restaurar';
+                rBtn.addEventListener('click', () => {
+                  rBtn.disabled = true;
+                  void spec.cloudSync!.restoreBackup!(b.id).then((res) => {
+                    rBtn.disabled = false;
+                    if (res.ok) {
+                      cloudStatus.textContent = t('ui.profile.cloudBackupRestored', {
+                        objects: res.objects,
+                      });
+                      void runCheck();
+                    }
+                  });
+                });
+                row.append(info, rBtn);
+                backupsList.appendChild(row);
+              }
+            });
+          });
+          cloudActions.appendChild(backupsBtn);
+        }
+        cloudSec.append(cloudTitle, cloudStatus, cloudActions, backupsList);
         card.appendChild(cloudSec);
         void runCheck();
       }
@@ -4700,9 +4765,13 @@ export class DomOverlay implements IOverlay {
       // (o modal acabou de cobrir o canvas) e fecharia o editor na sequência.
       // Cliques no backdrop nos primeiros 350 ms são ignorados.
       const openedAt = Date.now();
+      let pointerDownOnBackdrop = false;
       closeBtn.addEventListener('click', () => finish());
+      backdrop.addEventListener('pointerdown', (e) => {
+        pointerDownOnBackdrop = e.target === backdrop;
+      });
       backdrop.addEventListener('click', (e) => {
-        if (e.target !== backdrop) return;
+        if (!pointerDownOnBackdrop || e.target !== backdrop) return;
         if (Date.now() - openedAt < 350) return;
         finish();
       });

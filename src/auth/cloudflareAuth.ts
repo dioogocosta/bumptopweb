@@ -111,6 +111,34 @@ export class CloudflareAuth implements IAuthPort {
     }
   }
 
+  async listSceneBackups(): Promise<Array<{ id: number; savedAt: number; objects: number; notes: number }>> {
+    if (this.apiDown) return [];
+    try {
+      const r = await fetch('/api/scene?backups=1', { credentials: 'same-origin' });
+      if (!r.ok) return [];
+      const j = (await r.json().catch(() => null)) as {
+        backups?: Array<{ id: number; savedAt: number; objects: number; notes: number }>;
+      } | null;
+      return Array.isArray(j?.backups) ? j.backups : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async getSceneBackup(backupId: number): Promise<SceneSnapshot | null> {
+    if (this.apiDown) return null;
+    try {
+      const r = await fetch(`/api/scene?backupId=${encodeURIComponent(String(backupId))}`, {
+        credentials: 'same-origin',
+      });
+      if (!r.ok) return null;
+      const j = (await r.json().catch(() => null)) as { scene?: SceneSnapshot | null } | null;
+      return j?.scene && Array.isArray(j.scene.objects) ? j.scene : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Envia o snapshot (debounce no chamador). false = falhou (segue modo local). */
   async putRemoteScene(snapshot: SceneSnapshot): Promise<boolean> {
     if (this.apiDown) return false;

@@ -42,7 +42,6 @@ import { OpfsFileSystem } from '@fs/opfsFs';
 import { iconForExt } from '@fs/fileIcons';
 import { FileService } from './fileService';
 import { BuildingView } from '../building/BuildingView';
-import { registerReminderPush, unregisterReminderPush } from '../pwa/pushClient';
 
 export interface AppContext {
   world: World;
@@ -450,6 +449,18 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
               const ok = await auth.putRemoteScene(snap);
               return { ok, objects: snap.objects.length, notes };
             },
+            listBackups: () => auth.listSceneBackups(),
+            restoreBackup: async (backupId) => {
+              const snap = await auth.getSceneBackup(backupId);
+              if (!snap || !Array.isArray(snap.objects)) return { ok: false, objects: 0 };
+              world.loadSnapshot(snap);
+              await repo.saveScene(world.toSnapshot()).catch(() => {});
+              await auth.putRemoteScene(world.toSnapshot()).catch(() => false);
+              overlay.toast(
+                t('ui.profile.cloudBackupRestored', { objects: snap.objects.length }),
+              );
+              return { ok: true, objects: snap.objects.length };
+            },
           }
         : undefined,
     });
@@ -831,7 +842,6 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   /** Remove o objeto do banco logo após apagá-lo do mundo (ex.: nota esvaziada). */
   const forgetObject = (id: string) => {
     repo.deleteObject(id).catch(() => {});
-    void unregisterReminderPush(id);
   };
 
   /** PR12 — abre o EDITOR RICO da nota (modal grande estilo Keep) e salva. */
@@ -873,20 +883,6 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         // 1º lembrete → pede permissão de notificação (push)
         if (draft.reminder !== null && 'Notification' in window && Notification.permission === 'default') {
           void Notification.requestPermission().catch(() => {});
-        }
-        // 1º lembrete com permissão de notificação concedida → inscreve push
-        // real, que dispara mesmo com o app fechado (Worker + Cron Trigger).
-        if (
-          draft.reminder !== null &&
-          'Notification' in window &&
-          Notification.permission === 'granted'
-        ) {
-          void registerReminderPush({
-            noteId: id,
-            noteTitle: draft.title,
-            noteText: draft.text,
-            reminderAt: draft.reminder,
-          });
         }
         persistObject(id);
         if (auth.current() && !persistLocked) {
@@ -1488,9 +1484,20 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   // renomear (F2), excluir (Delete)
   const themeIdxRef = { value: themeIdx % THEMES.length };
   const onKey = (e: KeyboardEvent) => {
-    // Não rouba atalhos enquanto o usuário digita (editor de nota/nome)
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+    // Não rouba atalhos enquanto o usuário digita (editor rico contentEditable, inputs ou modais abertos)
+    const tgt = e.target as HTMLElement | null;
+    const tag = tgt?.tagName;
+    if (
+      tag === 'TEXTAREA' ||
+      tag === 'INPUT' ||
+      tag === 'SELECT' ||
+      tgt?.isContentEditable ||
+      !!document.querySelector(
+        '.note-rich-backdrop, .note-editor, .auth-modal, .user-profile-modal, .tron-grid-modal',
+      )
+    ) {
+      return;
+    }
     if (e.key >= '1' && e.key <= '4') {
       world.setCameraPreset(Number(e.key));
     } else if (e.key === '0') {
@@ -1958,7 +1965,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       if (persistLocked) return;
       const remote = await auth.getRemoteScene();
       if (persistLocked || forceWall) return; // saiu do sistema no meio do fetch
-      if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {        world.loadSnapshot(remote);
+      if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {
+        world.loadSnapshot(remote);
         await repo.saveScene(world.toSnapshot()).catch(() => {});
         overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
       } else {

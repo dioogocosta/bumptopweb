@@ -340,6 +340,9 @@ const ptBR: Dict = {
   'ui.profile.cloudSaveBtn': 'Salvar Agora',
   'ui.profile.cloudSavedOk': 'Gravado na nuvem ({objects} itens · {notes} notas)!',
   'ui.profile.cloudSavedErr': 'Erro ao gravar na nuvem.',
+  'ui.profile.cloudBackupsBtn': 'Backups',
+  'ui.profile.cloudBackupsEmpty': 'Nenhum backup anterior encontrado.',
+  'ui.profile.cloudBackupRestored': 'Backup restaurado ({objects} itens)!',
   'toast.cloudUploaded': 'Cena local salva na sua conta ({n} itens)',
   'toast.cloudTooLarge': 'Cena grande demais para sincronizar na nuvem',
 
@@ -771,6 +774,9 @@ const en: Dict = {
   'ui.profile.cloudSaveBtn': 'Save Now',
   'ui.profile.cloudSavedOk': 'Saved to cloud ({objects} items · {notes} notes)!',
   'ui.profile.cloudSavedErr': 'Failed to save to cloud.',
+  'ui.profile.cloudBackupsBtn': 'Backups',
+  'ui.profile.cloudBackupsEmpty': 'No previous backups found.',
+  'ui.profile.cloudBackupRestored': 'Backup restored ({objects} items)!',
   'toast.cloudUploaded': 'Local scene saved to your account ({n} items)',
   'toast.cloudTooLarge': 'Scene too large to sync to the cloud',
 

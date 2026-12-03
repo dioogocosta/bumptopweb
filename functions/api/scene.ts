@@ -14,6 +14,44 @@ export const onRequestGet = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     await ensureSchema(db);
     const user = await getSessionUser(db, ctx.request);
     if (!user) return json({ error: 'AUTH_REQUIRED' }, 401);
+    const url = new URL(ctx.request.url);
+    if (url.searchParams.get('backups') === '1') {
+      const rows = await db
+        .prepare(
+          `SELECT id, payload, saved_at FROM scenes_backups WHERE user_id = ? ORDER BY saved_at DESC LIMIT 12`,
+        )
+        .bind(user.userId)
+        .all<{ id: number; payload: string; saved_at: number }>();
+      const backups = (rows.results ?? []).map((r) => {
+        try {
+          const parsed = JSON.parse(r.payload) as {
+            objects?: Array<{ label?: string; meta?: { noteText?: string } }>;
+          };
+          const objs = Array.isArray(parsed.objects) ? parsed.objects : [];
+          const notes = objs.filter((o) => typeof o.meta?.noteText === 'string').length;
+          return { id: r.id, savedAt: r.saved_at, objects: objs.length, notes };
+        } catch {
+          return { id: r.id, savedAt: r.saved_at, objects: 0, notes: 0 };
+        }
+      });
+      return json({ backups });
+    }
+    const backupIdParam = url.searchParams.get('backupId');
+    if (backupIdParam) {
+      const bid = Number(backupIdParam);
+      if (!Number.isFinite(bid)) return json({ error: 'AUTH_BAD_PAYLOAD' }, 400);
+      const bRow = await db
+        .prepare(`SELECT payload FROM scenes_backups WHERE id = ? AND user_id = ?`)
+        .bind(bid, user.userId)
+        .first<{ payload: string }>();
+      if (!bRow) return json({ scene: null });
+      try {
+        return json({ scene: JSON.parse(bRow.payload) });
+      } catch {
+        return json({ scene: null });
+      }
+    }
+
     const row = await db
       .prepare(`SELECT payload FROM scenes WHERE user_id = ?`)
       .bind(user.userId)
