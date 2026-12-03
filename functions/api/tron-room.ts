@@ -67,16 +67,30 @@ function parseTaigaJwtUserId(request: Request): string | null {
   }
 }
 
+const sessionCache = new Map<string, { userId: string; defaultNick: string; exp: number }>();
+
 async function resolveLoggedUser(
   db: D1Like,
   request: Request,
 ): Promise<{ userId: string; defaultNick: string; hasTaiga: boolean } | null> {
   const taigaId = parseTaigaJwtUserId(request);
+  const cookieHeader = request.headers.get('Cookie') || '';
+  if (cookieHeader) {
+    const cached = sessionCache.get(cookieHeader);
+    if (cached && cached.exp > Date.now()) {
+      return { userId: cached.userId, defaultNick: cached.defaultNick, hasTaiga: !!taigaId };
+    }
+  }
   const session = await getSessionUser(db, request);
   if (session) {
+    const defaultNick = session.email.split('@')[0] || 'Player';
+    if (cookieHeader) {
+      if (sessionCache.size > 500) sessionCache.clear();
+      sessionCache.set(cookieHeader, { userId: session.userId, defaultNick, exp: Date.now() + 300_000 });
+    }
     return {
       userId: session.userId,
-      defaultNick: session.email.split('@')[0] || 'Player',
+      defaultNick,
       hasTaiga: !!taigaId,
     };
   }
@@ -185,6 +199,7 @@ function formatRoomResponse(row: RoomRow, currentUserId: string, overridePlayers
     players,
     standings: row.status === 'finished' ? computeStandings(players) : [],
     updatedAt: row.updated_at,
+    serverNow: Date.now(),
   };
 }
 

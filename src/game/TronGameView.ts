@@ -807,7 +807,7 @@ export class TronGameView {
     // Sincroniza estado multiplayer online (~65ms durante o jogo, ~1s aguardando recomeço)
     if (this.engine.mode === 'online' && this.onlineOpts) {
       this.onlineSyncTimer += dt;
-      const interval = this.onlineFinished ? 1.0 : 0.065;
+      const interval = this.onlineFinished ? 1.0 : 0.05;
       if (this.onlineSyncTimer >= interval && !this.onlineSyncInFlight) {
         this.onlineSyncTimer = 0;
         void this.pollOnlineSync();
@@ -964,6 +964,7 @@ export class TronGameView {
             dir: p.dir as 0 | 1 | 2 | 3,
             alive: p.alive,
             segments: p.segments,
+            ageMs: room.serverNow ? Math.max(0, room.serverNow - p.updatedAt) : 0,
           });
           if (prevAlive && !p.alive) {
             this.spawnExplosion(p.x, p.z, p.color);

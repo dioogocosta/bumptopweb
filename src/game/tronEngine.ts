@@ -227,17 +227,24 @@ export class TronEngine {
       dir: Direction;
       alive: boolean;
       segments: Array<{ x1: number; z1: number; x2: number; z2: number }>;
+      ageMs?: number;
     },
   ): void {
     const c = this.cycles.find((x) => x.id === id);
     if (!c || c.isPlayer) return;
-    const dist = Math.hypot(state.x - c.x, state.z - c.z);
-    if (dist < 4.5 && c.dir === state.dir) {
-      c.x += (state.x - c.x) * 0.5;
-      c.z += (state.z - c.z) * 0.5;
+    const v = DIR_VEC[state.dir];
+    const leadSec = state.alive ? Math.min(0.45, Math.max(0, state.ageMs ?? 0) / 1000) : 0;
+    const maxLim = this.halfSize - 1.5;
+    const predX = Math.max(this.originX - maxLim, Math.min(this.originX + maxLim, state.x + v.dx * c.speed * leadSec));
+    const predZ = Math.max(this.originZ - maxLim, Math.min(this.originZ + maxLim, state.z + v.dz * c.speed * leadSec));
+
+    const dist = Math.hypot(predX - c.x, predZ - c.z);
+    if (dist < 12 && c.dir === state.dir && state.alive) {
+      c.x += (predX - c.x) * 0.38;
+      c.z += (predZ - c.z) * 0.38;
     } else {
-      c.x = state.x;
-      c.z = state.z;
+      c.x = predX;
+      c.z = predZ;
     }
     c.dir = state.dir;
     c.alive = state.alive;
@@ -277,6 +284,13 @@ export class TronEngine {
           x2: seg.x2,
           z2: seg.z2,
         });
+      }
+    }
+    if (state.alive && state.segments.length > 0) {
+      const last = [...this.segments].reverse().find((s) => s.ownerId === id);
+      if (last) {
+        last.x2 = c.x;
+        last.z2 = c.z;
       }
     }
   }
@@ -355,8 +369,10 @@ export class TronEngine {
     }
 
     // 2) Movimento + atualização do segmento ativo (no modo online, remotos vêm da rede + predição)
+    const prevPos = new Map<string, { x: number; z: number }>();
     for (const c of this.cycles) {
       if (!c.alive) continue;
+      prevPos.set(c.id, { x: c.x, z: c.z });
       const v = DIR_VEC[c.dir];
       const dist = c.speed * dt;
       c.x += v.dx * dist;
@@ -380,12 +396,13 @@ export class TronEngine {
       }
     }
 
-    // 3) Verificação de colisões (paredes e trilhas)
+    // 3) Verificação de colisões (paredes e trilhas, incluindo varredura contínua do passo)
     const HIT_RADIUS = 1.05;
     for (const c of this.cycles) {
       if (!c.alive) continue;
       if (this.mode === 'online' && !c.isPlayer) continue; // cada cliente avalia sua própria colisão
-      if (this.checkCollision(c, HIT_RADIUS)) {
+      const prev = prevPos.get(c.id);
+      if (this.checkCollision(c, HIT_RADIUS, prev?.x, prev?.z)) {
         c.alive = false;
         events.push({ type: 'crash', cycleId: c.id, color: c.color, x: c.x, z: c.z });
         if (!c.isPlayer) {
@@ -434,7 +451,7 @@ export class TronEngine {
     return events;
   }
 
-  private checkCollision(c: CycleState, radius: number): boolean {
+  private checkCollision(c: CycleState, radius: number, prevX?: number, prevZ?: number): boolean {
     const limit = this.halfSize - radius;
     const lx = c.x - this.originX;
     const lz = c.z - this.originZ;
@@ -442,7 +459,7 @@ export class TronEngine {
       return true;
     }
 
-    // Colisão com segmentos de trilha
+    // Colisão com segmentos de trilha (ponto atual + varredura do passo contra cruzamentos)
     for (const seg of this.segments) {
       if (seg.id === c.activeSegId) continue;
       // Ignora o segmento imediatamente anterior nos primeiros metros após a curva
@@ -450,6 +467,9 @@ export class TronEngine {
         continue;
       }
       if (pointNearAxisSegment(c.x, c.z, seg, radius)) {
+        return true;
+      }
+      if (prevX !== undefined && prevZ !== undefined && stepCrossesAxisSegment(prevX, prevZ, c.x, c.z, seg, radius)) {
         return true;
       }
     }
@@ -553,4 +573,23 @@ function pointNearAxisSegment(px: number, pz: number, seg: TrailSegment, radius:
   const minZ = Math.min(seg.z1, seg.z2) - radius;
   const maxZ = Math.max(seg.z1, seg.z2) + radius;
   return px >= minX && px <= maxX && pz >= minZ && pz <= maxZ;
+}
+
+function stepCrossesAxisSegment(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  seg: TrailSegment,
+  radius: number,
+): boolean {
+  const minX = Math.min(seg.x1, seg.x2) - radius;
+  const maxX = Math.max(seg.x1, seg.x2) + radius;
+  const minZ = Math.min(seg.z1, seg.z2) - radius;
+  const maxZ = Math.max(seg.z1, seg.z2) + radius;
+  const stepMinX = Math.min(ax, bx);
+  const stepMaxX = Math.max(ax, bx);
+  const stepMinZ = Math.min(az, bz);
+  const stepMaxZ = Math.max(az, bz);
+  return stepMaxX >= minX && stepMinX <= maxX && stepMaxZ >= minZ && stepMinZ <= maxZ;
 }

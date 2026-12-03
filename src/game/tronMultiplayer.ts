@@ -47,6 +47,7 @@ export interface TronOnlineRoom {
   players: TronOnlinePlayer[];
   standings: TronStanding[];
   updatedAt: number;
+  serverNow?: number;
 }
 
 export interface TronMatchHistoryItem {
