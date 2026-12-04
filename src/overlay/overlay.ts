@@ -2988,6 +2988,44 @@ export class DomOverlay implements IOverlay {
     descSec.appendChild(descBox);
     body.appendChild(descSec);
 
+    // Comentários do Taiga
+    const commSec = document.createElement('div');
+    const commTitle = document.createElement('div');
+    commTitle.className = 'story-section-title';
+    commTitle.textContent = `Comentários (${story.comments?.length ?? 0})`;
+    commSec.appendChild(commTitle);
+    if (story.comments && story.comments.length > 0) {
+      for (const cm of story.comments) {
+        const cmBox = document.createElement('div');
+        cmBox.className = 'story-desc-box';
+        cmBox.style.marginBottom = '6px';
+        const dt = cm.createdAt
+          ? new Date(cm.createdAt).toLocaleString(undefined, {
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '';
+        const head = document.createElement('div');
+        head.style.fontSize = '11px';
+        head.style.fontWeight = '700';
+        head.style.color = '#38bdf8';
+        head.style.marginBottom = '3px';
+        head.textContent = dt ? `${cm.author} · ${dt}` : cm.author;
+        const txt = document.createElement('div');
+        txt.textContent = cm.text;
+        cmBox.append(head, txt);
+        commSec.appendChild(cmBox);
+      }
+    } else {
+      const emptyCm = document.createElement('div');
+      emptyCm.className = 'story-desc-box';
+      emptyCm.textContent = 'Nenhum comentário registrado.';
+      commSec.appendChild(emptyCm);
+    }
+    body.appendChild(commSec);
+
     card.appendChild(body);
 
     // Footer
@@ -3006,7 +3044,9 @@ export class DomOverlay implements IOverlay {
     if (story.projectSlug && story.ref) {
       const link = document.createElement('a');
       link.className = 'story-link-btn';
-      link.href = `https://taiga.fnde.gov.br/project/${story.projectSlug}/us/${story.ref}`;
+      const kindPath =
+        story.itemType === 'epic' ? 'epic' : story.itemType === 'task' ? 'task' : 'us';
+      link.href = `https://taiga.fnde.gov.br/project/${story.projectSlug}/${kindPath}/${story.ref}`;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = 'Abrir no Taiga ↗';

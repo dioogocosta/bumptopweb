@@ -757,6 +757,44 @@ export class World {
    * no chão da caixa. Atualiza `box.taigaStats` p/ o dashboard (dirty flag).
    * Retorna quantos itens foram criados, ou -1 se a caixa não é backlog.
    */
+  /** Cria um card Taiga individual em uma posição do piso (usado pela planta procedural Taiga). */
+  addTaigaCard(
+    boxId: string,
+    pos: { x: number; z: number },
+    spec: {
+      id: number;
+      ref: number;
+      subject: string;
+      statusName: string;
+      statusColor: string;
+      projectSlug: string;
+      itemType: 'userstory' | 'epic' | 'task';
+      description?: string;
+      boardKey?: string;
+    },
+  ): string {
+    if (this.currentBoxId !== boxId) this.setCurrentBox(boxId);
+    const id = this.addBox(
+      { x: pos.x, y: 0.6, z: pos.z },
+      vec3(6, 1.2, 6),
+      spec.statusColor || '#8b5cf6',
+      `#${spec.ref} ${spec.subject}`,
+    );
+    const e = this.entries.get(id)!;
+    e.data.meta.taigaStoryId = spec.id;
+    e.data.meta.taigaRef = spec.ref;
+    e.data.meta.taigaSubject = spec.subject;
+    e.data.meta.taigaStatus = spec.statusName;
+    e.data.meta.taigaStatusColor = spec.statusColor || '#8b5cf6';
+    e.data.meta.taigaProjectSlug = spec.projectSlug;
+    e.data.meta.taigaItemType = spec.itemType;
+    if (spec.description) e.data.meta.taigaDescription = spec.description;
+    if (spec.boardKey) e.data.meta.taigaBoardKey = spec.boardKey;
+    this.applyTaigaFace(id);
+    this.dirty = true;
+    return id;
+  }
+
   syncBoxStories(boxId: string, stories: TaigaStory[]): number {
     const box = this.boxes.get(boxId);
     if (!box || box.type !== 'backlog') return -1;
@@ -3308,7 +3346,7 @@ export class World {
   // PR18 — busca nas notas (botão 🔍): destaca os matches e "voa" até eles
   // -------------------------------------------------------------------------
 
-  /** Busca em títulos + texto das notas (sem acento/caixa). Retorna os ids. */
+  /** Busca em títulos + texto das notas + cards do Taiga (título, status, descrição e comentários). */
   searchNotes(query: string): string[] {
     const q = query.trim().toLowerCase();
     this.searchQuery = q;
@@ -3317,8 +3355,22 @@ export class World {
     this.searchIds = [];
     if (q !== '') {
       for (const [id, e] of this.entries) {
-        if ((e.data.typeFlags & TypeFlags.StickyNote) === 0) continue;
-        const texto = `${e.data.meta?.noteTitle ?? ''}\n${e.data.meta?.noteText ?? ''}`.toLowerCase();
+        const isNote = (e.data.typeFlags & TypeFlags.StickyNote) !== 0;
+        const isTaiga = e.data.meta?.taigaStoryId !== undefined;
+        if (!isNote && !isTaiga) continue;
+        const m = e.data.meta ?? {};
+        const texto = [
+          m.noteTitle ?? '',
+          m.noteText ?? '',
+          e.data.label ?? '',
+          m.taigaRef !== undefined ? `#${m.taigaRef}` : '',
+          m.taigaSubject ?? '',
+          m.taigaStatus ?? '',
+          m.taigaDescription ?? '',
+          m.taigaCommentsText ?? '',
+        ]
+          .join('\n')
+          .toLowerCase();
         if (texto.includes(q)) this.searchIds.push(id);
       }
     }
@@ -3823,13 +3875,19 @@ export class World {
       if (!map.has(boxId)) map.set(boxId, { notes: 0, photos: 0, documents: 0, others: 0, noteItems: [] });
       const s = map.get(boxId)!;
       const isNote = (e.data.typeFlags & TypeFlags.StickyNote) !== 0;
+      const isTaiga = e.data.meta?.taigaStoryId !== undefined;
       const fsPath = e.data.meta?.fsPath as string | undefined;
-      if (isNote) {
+      if (isNote || isTaiga) {
         s.notes++;
+        const m = e.data.meta ?? {};
         s.noteItems.push({
           id: e.data.id,
-          label: (e.data.meta?.noteTitle as string | undefined) ?? e.data.label ?? '',
-          text: (e.data.meta?.noteText as string | undefined) ?? '',
+          label:
+            (m.noteTitle as string | undefined) ??
+            (m.taigaSubject ? `#${m.taigaRef ?? ''} ${m.taigaSubject}` : e.data.label ?? ''),
+          text: isTaiga
+            ? `${m.taigaStatus ?? ''}\n${m.taigaDescription ?? ''}\n${m.taigaCommentsText ?? ''}`
+            : ((m.noteText as string | undefined) ?? ''),
         });
       } else if (fsPath && /\.(jpg|jpeg|png|gif|webp|svg|heic|avif)$/i.test(fsPath)) {
         s.photos++;

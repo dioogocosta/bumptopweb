@@ -258,28 +258,38 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       const placeAt = (
         wx: number,
         wz: number,
-        key: string,
-        title: string,
-        body: string,
-        bg: string,
-      ): string => {
-        const id = world.addStickyNote({ x: wx, y: 1.2, z: wz }, body);
-        world.setNoteMeta(id, { noteTitle: title, noteBg: bg });
-        const obj = world.getObject(id);
-        if (obj) {
-          obj.meta.taigaBoardKey = key;
-          obj.meta.taigaProject = slug;
-        }
-        world.renameObject(id, title);
-        return id;
-      };
+        spec: {
+          id: number;
+          ref: number;
+          subject: string;
+          statusName: string;
+          statusColor: string;
+          itemType: 'userstory' | 'epic' | 'task';
+          description?: string;
+          boardKey: string;
+        },
+      ): string =>
+        world.addTaigaCard(
+          boxId,
+          { x: wx, z: wz },
+          {
+            ...spec,
+            projectSlug: slug!,
+          },
+        );
 
       const placeCard = (
         rm: (typeof rooms)[number] | undefined,
-        key: string,
-        title: string,
-        body: string,
-        bg: string,
+        spec: {
+          id: number;
+          ref: number;
+          subject: string;
+          statusName: string;
+          statusColor: string;
+          itemType: 'userstory' | 'epic' | 'task';
+          description?: string;
+          boardKey: string;
+        },
         idx: number,
         total: number,
       ): string => {
@@ -291,17 +301,22 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         const cellD = rm ? (rm.d - 16) / rows : 24;
         const lx = rm ? rm.x - (rm.w - 14) / 2 + cellW * (col + 0.5) : 0;
         const lz = rm ? rm.z - (rm.d - 16) / 2 + cellD * (row + 0.5) : 0;
-        return placeAt(updatedBox.pos.x + lx, updatedBox.pos.z + lz, key, title, body, bg);
+        return placeAt(updatedBox.pos.x + lx, updatedBox.pos.z + lz, spec);
       };
 
       const epicsRoom = findRoom((r) => r.kind === 'taiga-epics' || r.name.includes('picos'));
       epics.forEach((ep, i) => {
         placeCard(
           epicsRoom,
-          `epic:${ep.id}`,
-          `#${ep.ref} ÉPICO`,
-          `${ep.subject}\nStatus: ${ep.statusName}`,
-          '#e9d5ff',
+          {
+            id: ep.id,
+            ref: ep.ref,
+            subject: ep.subject,
+            statusName: ep.statusName,
+            statusColor: ep.statusColor || '#a855f7',
+            itemType: 'epic',
+            boardKey: `epic:${ep.id}`,
+          },
           i,
           epics.length,
         );
@@ -311,10 +326,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       backlogStories.forEach((us, i) => {
         placeCard(
           backlogRoom,
-          `backlog-us:${us.id}`,
-          `#${us.ref} HU`,
-          `${us.subject}\nStatus: ${us.statusName}`,
-          '#bae6fd',
+          {
+            id: us.id,
+            ref: us.ref,
+            subject: us.subject,
+            statusName: us.statusName,
+            statusColor: us.statusColor || '#38bdf8',
+            itemType: 'userstory',
+            boardKey: `backlog-us:${us.id}`,
+          },
           i,
           backlogStories.length,
         );
@@ -330,15 +350,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       const classifyTaskCol = (tk: (typeof sprintTasks)[number]) => {
         const st = tk.statusName.toLowerCase();
         if (tk.isBlocked || st.includes('imped') || st.includes('block')) {
-          return { rm: spImpedRoom, bg: '#fecaca', color: '#f87171' };
+          return { rm: spImpedRoom, color: '#f87171' };
         }
         if (tk.isClosed || st.includes('concl') || st.includes('done') || st.includes('closed') || st.includes('fech')) {
-          return { rm: spDoneRoom, bg: '#bbf7d0', color: '#4ade80' };
+          return { rm: spDoneRoom, color: '#4ade80' };
         }
         if (st.includes('exec') || st.includes('andamento') || st.includes('progress') || st.includes('atend') || st.includes('doing')) {
-          return { rm: spExecRoom, bg: '#fef08a', color: '#facc15' };
+          return { rm: spExecRoom, color: '#facc15' };
         }
-        return { rm: spBacklogRoom, bg: '#e2e8f0', color: '#94a3b8' };
+        return { rm: spBacklogRoom, color: '#94a3b8' };
       };
 
       // Alinha cada HU da Sprint em uma linha horizontal atravessando as 5 colunas (1:N com suas tarefas)
@@ -349,14 +369,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       sprintStories.forEach((us, rowIdx) => {
         const rowZ = startZ + rowHeight * (rowIdx + 0.5);
         const huX = updatedBox.pos.x + (huRoom?.x ?? 0);
-        const huObjId = placeAt(
-          huX,
-          rowZ,
-          `sprint-us:${us.id}`,
-          `#${us.ref} HU`,
-          `${us.subject}\nSprint: ${activeSprint?.name ?? ''}\nStatus: ${us.statusName}`,
-          '#dbeafe',
-        );
+        const huObjId = placeAt(huX, rowZ, {
+          id: us.id,
+          ref: us.ref,
+          subject: us.subject,
+          statusName: us.statusName,
+          statusColor: us.statusColor || '#38bdf8',
+          itemType: 'userstory',
+          boardKey: `sprint-us:${us.id}`,
+        });
 
         const rowTasks = sprintTasks.filter((t) => t.userStoryId === us.id);
         const byCol = new Map<string, typeof rowTasks>();
@@ -376,14 +397,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
             if (!colRm) return;
             const spread = n > 1 ? (kIdx - (n - 1) / 2) * Math.min(10, (colRm.w - 8) / n) : 0;
             const tx = updatedBox.pos.x + colRm.x + spread;
-            const taskObjId = placeAt(
-              tx,
-              rowZ,
-              `task:${tk.id}`,
-              `#${tk.ref} (HU#${us.ref})`,
-              `${tk.subject}\nStatus: ${tk.statusName}${tk.isBlocked ? ' [IMPEDIMENTO]' : ''}`,
-              c.bg,
-            );
+            const taskObjId = placeAt(tx, rowZ, {
+              id: tk.id,
+              ref: tk.ref,
+              subject: tk.subject,
+              statusName: tk.isBlocked ? `${tk.statusName} [IMPEDIMENTO]` : tk.statusName,
+              statusColor: c.color,
+              itemType: 'task',
+              boardKey: `task:${tk.id}`,
+            });
             world.addLink({
               fromType: 'object',
               fromId: huObjId,
@@ -1864,9 +1886,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (alvoObj?.meta?.taigaStoryId !== undefined) {
       void (async () => {
         try {
-          const detail = await fetchStoryDetail(alvoObj.meta.taigaStoryId as number);
+          const itemType =
+            (alvoObj.meta.taigaItemType as 'userstory' | 'epic' | 'task' | undefined) ?? 'userstory';
+          const detail = await fetchStoryDetail(alvoObj.meta.taigaStoryId as number, itemType);
           if (!detail.projectSlug && typeof alvoObj.meta.taigaProjectSlug === 'string') {
             detail.projectSlug = alvoObj.meta.taigaProjectSlug as string;
+          }
+          if (detail.description) alvoObj.meta.taigaDescription = detail.description;
+          if (detail.comments && detail.comments.length > 0) {
+            alvoObj.meta.taigaCommentsText = detail.comments.map((c) => `${c.author}: ${c.text}`).join('\n');
           }
           overlay.showStoryModal(detail);
         } catch {

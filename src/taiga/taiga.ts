@@ -309,10 +309,17 @@ export async function fetchTaigaSprints(projectId: number): Promise<TaigaSprint[
   }));
 }
 
-/** Detalhes completos de uma user story para o modal de inspeção. */
+export interface TaigaComment {
+  author: string;
+  text: string;
+  createdAt: string;
+}
+
+/** Detalhes completos de uma user story, épico ou tarefa para o modal de inspeção. */
 export interface TaigaStoryDetail {
   id: number;
   ref: number;
+  itemType?: 'userstory' | 'epic' | 'task';
   subject: string;
   description?: string;
   statusName: string;
@@ -325,30 +332,71 @@ export interface TaigaStoryDetail {
   totalPoints?: number;
   projectSlug?: string;
   projectName?: string;
+  comments?: TaigaComment[];
 }
 
-/** Obtém os detalhes completos de uma user story pelo ID. */
-export async function fetchStoryDetail(storyId: number): Promise<TaigaStoryDetail> {
-  const s = await getJson<{
-    id: number;
-    ref: number;
-    subject: string;
-    description?: string;
-    total_points?: number;
-    milestone_name?: string;
-    status_extra_info?: { name?: string; color?: string; is_closed?: boolean };
-    assigned_to_extra_info?: { full_name_display?: string; photo?: string };
-    owner_extra_info?: { full_name_display?: string };
-    project_extra_info?: { name?: string; slug?: string };
-  }>(`/userstories/${storyId}`);
+export async function fetchTaigaComments(
+  itemType: 'userstory' | 'epic' | 'task',
+  itemId: number,
+): Promise<TaigaComment[]> {
+  try {
+    const history = await getJson<
+      Array<{
+        comment?: string;
+        delete_comment_date?: string | null;
+        created_at?: string;
+        user?: { name?: string; username?: string };
+      }>
+    >(`/history/${itemType}/${itemId}`);
+    if (!Array.isArray(history)) return [];
+    return history
+      .filter((h) => typeof h.comment === 'string' && h.comment.trim() !== '' && !h.delete_comment_date)
+      .map((h) => ({
+        author: h.user?.name || h.user?.username || 'Usuário',
+        text: h.comment!.trim(),
+        createdAt: h.created_at || '',
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/** Obtém os detalhes completos de uma user story, épico ou tarefa pelo ID (incluindo comentários). */
+export async function fetchStoryDetail(
+  storyId: number,
+  itemType: 'userstory' | 'epic' | 'task' = 'userstory',
+): Promise<TaigaStoryDetail> {
+  const endpoint =
+    itemType === 'epic'
+      ? `/epics/${storyId}`
+      : itemType === 'task'
+        ? `/tasks/${storyId}`
+        : `/userstories/${storyId}`;
+  const [s, comments] = await Promise.all([
+    getJson<{
+      id: number;
+      ref: number;
+      subject: string;
+      description?: string;
+      total_points?: number;
+      milestone_name?: string;
+      color?: string;
+      status_extra_info?: { name?: string; color?: string; is_closed?: boolean };
+      assigned_to_extra_info?: { full_name_display?: string; photo?: string };
+      owner_extra_info?: { full_name_display?: string };
+      project_extra_info?: { name?: string; slug?: string };
+    }>(endpoint),
+    fetchTaigaComments(itemType, storyId),
+  ]);
 
   return {
     id: s.id,
     ref: s.ref ?? 0,
+    itemType,
     subject: s.subject || `#${s.ref}`,
     description: s.description || '',
     statusName: s.status_extra_info?.name || 'Backlog',
-    statusColor: s.status_extra_info?.color || '#8b5cf6',
+    statusColor: s.color || s.status_extra_info?.color || '#8b5cf6',
     isClosed: !!s.status_extra_info?.is_closed,
     assignedToName: s.assigned_to_extra_info?.full_name_display,
     assignedToPhoto: s.assigned_to_extra_info?.photo,
@@ -357,6 +405,7 @@ export async function fetchStoryDetail(storyId: number): Promise<TaigaStoryDetai
     totalPoints: s.total_points,
     projectSlug: s.project_extra_info?.slug,
     projectName: s.project_extra_info?.name,
+    comments,
   };
 }
 export async function fetchSprintStories(milestoneId: number): Promise<TaigaStory[]> {
