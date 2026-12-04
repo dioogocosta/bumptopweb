@@ -230,6 +230,10 @@ async function handle(method: string, params: unknown[]): Promise<unknown> {
             snapshot.currentBoxId ?? null,
           ],
         );
+        prepareRun('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?,?)', [
+          'scene_links',
+          JSON.stringify(snapshot.links ?? []),
+        ]);
         db.exec('COMMIT');
       } catch (e) {
         db.exec('ROLLBACK');
@@ -271,6 +275,14 @@ async function handle(method: string, params: unknown[]): Promise<unknown> {
           // JSON corrompido: ignora e deixa o core migrar p/ box-default
         }
       }
+      const lStmt = db.prepare("SELECT value_json FROM settings WHERE key = 'scene_links'");
+      if (lStmt.step()) {
+        try {
+          snapshot.links = JSON.parse(lStmt.get(0) as string);
+        } catch {}
+      }
+      lStmt.reset();
+      lStmt.finalize();
       return snapshot;
     }
 

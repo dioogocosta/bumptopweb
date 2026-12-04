@@ -2481,7 +2481,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       window.clearTimeout(cloudSyncTimer);
       cloudSyncTimer = 0;
     }
-    if (!auth.current() || persistLocked) return false;
+    if (persistLocked) return false;
     if (cloudSyncInFlight) {
       cloudSyncQueued = true;
       return true;
@@ -2489,8 +2489,11 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     cloudSyncInFlight = true;
     try {
       const snap = world.toSnapshot();
+      if ((snap.objects.length > 0 || (snap.boxes && snap.boxes.length > 0)) && !isDemoSeedSnapshot(snap)) {
+        await repo.saveScene(snap).catch(() => {});
+      }
+      if (!auth.current()) return false;
       if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return false;
-      await repo.saveScene(snap).catch(() => {});
       return await auth.putRemoteScene(snap);
     } finally {
       cloudSyncInFlight = false;
