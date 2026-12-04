@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Composition root â€” fio todos os adapters nos ports do core.
  *
  * Ã‰ o ÃšNICO lugar que conhece implementaÃ§Ãµes concretas (Rapier, three, SQLite,
@@ -767,6 +767,23 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
 
     // 2) Carrega cena persistida (sÃ³ autenticados chegam aqui)
     //    Quando hÃ¡ conta do app logada, a nuvem tem prioridade sobre o cache local/demo.
+    const currentOwner = appSession
+      ? `app:${appSession.email}`
+      : me
+        ? `taiga:${me.id}`
+        : 'anon';
+    const prevOwner = typeof localStorage !== 'undefined' ? localStorage.getItem('bumptop.sceneOwner') : null;
+    const switchedAccount = !!prevOwner && prevOwner !== currentOwner;
+    if (switchedAccount) {
+      for (const o of world.listObjects()) world.removeObject(o.id);
+      for (const b of world.listBoxes()) {
+        if (b.id !== 'box-default') world.removeBoxEntity(b.id);
+      }
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('bumptop.sceneOwner', currentOwner);
+    }
+
     let loadedFromCloud = false;
     if (appSession) {
       try {
@@ -784,15 +801,19 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       }
     }
     if (!loadedFromCloud) {
-      try {
-        const saved = await repo.loadScene();
-        if (saved && Array.isArray(saved.objects) && saved.objects.length > 0) {
-          world.loadSnapshot(saved);
-        } else {
+      if (switchedAccount) {
+        if (!me) seedDemoScene(world);
+      } else {
+        try {
+          const saved = await repo.loadScene();
+          if (saved && Array.isArray(saved.objects) && saved.objects.length > 0) {
+            world.loadSnapshot(saved);
+          } else {
+            seedDemoScene(world);
+          }
+        } catch {
           seedDemoScene(world);
         }
-      } catch {
-        seedDemoScene(world);
       }
     }
     // Muro abaixo e persistÃªncia religada: a partir daqui a cena pode ser salva

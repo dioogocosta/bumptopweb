@@ -29,9 +29,21 @@ export class BlueprintOverlay {
   }
 
   sync(world: World): void {
-    const boxes = world.listBoxes();
-    const links = world.listLinks();
+    const activeBoxId = world.getCurrentBoxId();
+    const activeBox = world.getBox(activeBoxId);
+    const boxes = activeBox ? [activeBox] : [];
+    const activeRoomIds = new Set((activeBox?.rooms ?? []).map((r) => r.id));
+    const belongsToActive = (type: SceneLink['fromType'], id: string): boolean => {
+      if (type === 'box') return id === activeBoxId;
+      if (type === 'room') return activeRoomIds.has(id);
+      if (type === 'object') return world.getObject(id)?.meta?.boxId === activeBoxId;
+      return false;
+    };
+    const links = world
+      .listLinks()
+      .filter((l) => belongsToActive(l.fromType, l.fromId) && belongsToActive(l.toType, l.toId));
     const sig = JSON.stringify({
+      activeBoxId,
       boxes: boxes.map((b) => ({
         id: b.id,
         pos: b.pos,
