@@ -806,13 +806,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       } else {
         try {
           const saved = await repo.loadScene();
-          if (saved && Array.isArray(saved.objects) && saved.objects.length > 0) {
+          const hasBoxes = !!(saved && Array.isArray(saved.boxes) && saved.boxes.length > 1);
+          if (saved && ((Array.isArray(saved.objects) && saved.objects.length > 0) || hasBoxes)) {
             world.loadSnapshot(saved);
-          } else {
+          } else if (!me) {
             seedDemoScene(world);
           }
         } catch {
-          seedDemoScene(world);
+          if (!me) seedDemoScene(world);
         }
       }
     }
@@ -840,9 +841,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         mySlugs = new Set(projects.map((p) => p.slug));
         if (projects.length > 0) {
           let changed = false;
+          const dismissedRaw =
+            typeof localStorage !== 'undefined'
+              ? localStorage.getItem(`bumptop.dismissedTaiga.${currentOwner}`)
+              : null;
+          const dismissed = new Set<string>(dismissedRaw ? (JSON.parse(dismissedRaw) as string[]) : []);
           for (const p of projects) {
             const existing = world.listBoxes().find((b) => b.taigaProject === p.slug);
-            if (!existing) {
+            if (!existing && !dismissed.has(`backlog:${p.slug}`)) {
               const cleanName = p.name.trim();
               const boxTitle = cleanName.toLowerCase().startsWith('backlog') ? cleanName : `Backlog ${cleanName}`;
               world.addBoxEntity(boxTitle, undefined, 'backlog', p.slug);
@@ -850,9 +856,9 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
             }
           }
 
-          // Se tem o projeto principal Marcos Prescricionais, garante tambÃ©m caixa de Sprint
+          // Se tem o projeto principal Marcos Prescricionais, garante também caixa de Sprint
           const marcos = projects.find((p) => p.slug.includes('marcos'));
-          if (marcos) {
+          if (marcos && !dismissed.has(`sprint:${marcos.slug}`)) {
             const hasSprint = world.listBoxes().some(
               (b) => (b.type === 'sprint' || b.type === 'kanban') && b.taigaProject === marcos.slug,
             );
@@ -2075,19 +2081,44 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       repo.setSetting('viewMode', viewMode).catch(() => {});
     }
     overlay.toast(t('toast.boxCreated', { name: box.name }));
+    if (project && typeof localStorage !== 'undefined') {
+      const ownerKey = localStorage.getItem('bumptop.sceneOwner') || 'anon';
+      const dk = `bumptop.dismissedTaiga.${ownerKey}`;
+      try {
+        const arr = JSON.parse(localStorage.getItem(dk) || '[]') as string[];
+        const next = arr.filter((k) => k !== `${type === 'sprint' ? 'sprint' : 'backlog'}:${project}`);
+        localStorage.setItem(dk, JSON.stringify(next));
+      } catch {}
+    }
+    void repo.saveScene(world.toSnapshot()).catch(() => {});
+    void flushCloudSyncNow();
     reopenBoxesPanel();
-    void syncBacklog(box.id); // PR4.5 â€” backlog: puxa as stories na criaÃ§Ã£o
-    void syncSprint(box.id);  // PR4.6/4.9 â€” sprint: puxa stories da sprint selecionada/ativa na criaÃ§Ã£o
+    void syncBacklog(box.id); // PR4.5 — backlog: puxa as stories na criação
+    void syncSprint(box.id);  // PR4.6/4.9 — sprint: puxa stories da sprint selecionada/ativa na criação
   });
   overlayRoot.addEventListener('boxrename', (e) => {
     const { id, name } = (e as CustomEvent).detail as { id: string; name: string };
     world.renameBox(id, name);
+    void repo.saveScene(world.toSnapshot()).catch(() => {});
+    void flushCloudSyncNow();
     reopenBoxesPanel();
   });
   overlayRoot.addEventListener('boxdelete', (e) => {
     const id = (e as CustomEvent).detail as string;
+    const targetBox = world.getBox(id);
+    if (targetBox?.taigaProject && typeof localStorage !== 'undefined') {
+      const ownerKey = localStorage.getItem('bumptop.sceneOwner') || 'anon';
+      const dk = `bumptop.dismissedTaiga.${ownerKey}`;
+      try {
+        const arr = new Set<string>(JSON.parse(localStorage.getItem(dk) || '[]') as string[]);
+        arr.add(`${targetBox.type === 'sprint' || targetBox.type === 'kanban' ? 'sprint' : 'backlog'}:${targetBox.taigaProject}`);
+        localStorage.setItem(dk, JSON.stringify([...arr]));
+      } catch {}
+    }
     const moved = world.removeBoxEntity(id);
     if (moved !== null) overlay.toast(t('toast.boxDeleted', { n: moved }));
+    void repo.saveScene(world.toSnapshot()).catch(() => {});
+    void flushCloudSyncNow();
     reopenBoxesPanel();
   });
 
