@@ -429,18 +429,21 @@ export async function fetchTaigaBacklogStories(projectId: number): Promise<Taiga
       id: number;
       ref: number;
       subject: string;
+      milestone?: number | null;
       status_extra_info?: { name?: string; color?: string; is_closed?: boolean };
     }>
   >(`/userstories?project=${projectId}&milestone__isnull=true&limit=100`);
   if (!Array.isArray(us)) return [];
-  return us.map((s) => ({
-    id: s.id,
-    ref: s.ref ?? 0,
-    subject: s.subject || `#${s.ref}`,
-    statusName: s.status_extra_info?.name || 'Backlog',
-    statusColor: s.status_extra_info?.color || '#38bdf8',
-    isClosed: !!s.status_extra_info?.is_closed,
-  }));
+  return us
+    .filter((s) => s.milestone === null || s.milestone === undefined)
+    .map((s) => ({
+      id: s.id,
+      ref: s.ref ?? 0,
+      subject: s.subject || `#${s.ref}`,
+      statusName: s.status_extra_info?.name || 'Backlog',
+      statusColor: s.status_extra_info?.color || '#38bdf8',
+      isClosed: !!s.status_extra_info?.is_closed,
+    }));
 }
 
 export interface TaigaSprintTask {

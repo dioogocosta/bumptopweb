@@ -3040,7 +3040,8 @@ export class DomOverlay implements IOverlay {
       businessStatus: 'triagem' | 'negociando' | 'fechada' | 'perdida' | 'arquivados';
     }) => void;
     onApplyTemplate: (template: 'personal' | 'taiga' | 'negocio') => void;
-    onLoadTaigaBoard?: (projectSlug?: string) => Promise<void> | void;
+    onLoadTaigaBoard?: (projectSlug?: string, sprintId?: number) => Promise<void> | void;
+    loadProjectSprints?: (projectSlug: string) => Promise<Array<{ id: number; name: string; closed: boolean }>>;
     onRemoveWall: (wallId: string) => void;
     onRemoveRoom: (roomId: string) => void;
     onLinkToBox: (targetBoxId: string, label: string) => void;
@@ -3168,6 +3169,21 @@ export class DomOverlay implements IOverlay {
       const taigaBox = document.createElement('div');
       taigaBox.style.marginTop = '12px';
       let projSel: HTMLSelectElement | null = null;
+      let sprintSel: HTMLSelectElement | null = null;
+      const refreshSprints = (slug: string) => {
+        if (!sprintSel || !spec.loadProjectSprints || !slug) return;
+        sprintSel.innerHTML = `<option value="">Sprint Ativa (padrão)</option>`;
+        void spec.loadProjectSprints(slug).then((sprints) => {
+          if (!sprintSel) return;
+          sprintSel.innerHTML = `<option value="">Sprint Ativa (padrão)</option>`;
+          for (const sp of sprints) {
+            const o = document.createElement('option');
+            o.value = String(sp.id);
+            o.textContent = `${sp.name}${sp.closed ? ' (Fechada)' : ' (Ativa)'}`;
+            sprintSel.appendChild(o);
+          }
+        });
+      };
       if (!spec.box.taigaProject && spec.taigaProjects && spec.taigaProjects.length > 0) {
         const pLbl = document.createElement('label');
         pLbl.className = 'tron-pick-label';
@@ -3180,7 +3196,21 @@ export class DomOverlay implements IOverlay {
           o.textContent = tp.name;
           projSel.appendChild(o);
         }
+        const marcosOpt = spec.taigaProjects.find((p) => p.slug.includes('marcos'));
+        if (marcosOpt) projSel.value = marcosOpt.slug;
+        projSel.addEventListener('change', () => refreshSprints(projSel!.value));
         taigaBox.append(pLbl, projSel);
+      }
+      if (spec.loadProjectSprints) {
+        const sLbl = document.createElement('label');
+        sLbl.className = 'tron-pick-label';
+        sLbl.textContent = 'Sprint a visualizar';
+        sprintSel = document.createElement('select');
+        sprintSel.className = 'tron-nick-input';
+        sprintSel.innerHTML = `<option value="">Sprint Ativa (padrão)</option>`;
+        taigaBox.append(sLbl, sprintSel);
+        const initSlug = projSel?.value || spec.box.taigaProject || '';
+        if (initSlug) refreshSprints(initSlug);
       }
       const loadTaigaBtn = document.createElement('button');
       loadTaigaBtn.type = 'button';
@@ -3191,7 +3221,10 @@ export class DomOverlay implements IOverlay {
       loadTaigaBtn.addEventListener('click', () => {
         loadTaigaBtn.disabled = true;
         loadTaigaBtn.textContent = '⏳ Carregando Taiga...';
-        void Promise.resolve(spec.onLoadTaigaBoard!(projSel?.value || spec.box.taigaProject)).finally(() => {
+        const chosenSprint = sprintSel?.value ? Number(sprintSel.value) : undefined;
+        void Promise.resolve(
+          spec.onLoadTaigaBoard!(projSel?.value || spec.box.taigaProject, chosenSprint),
+        ).finally(() => {
           loadTaigaBtn.disabled = false;
           cleanup();
         });

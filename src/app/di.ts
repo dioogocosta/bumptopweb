@@ -200,7 +200,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
   }
 
-  async function loadTaigaBoardIntoBox(boxId: string, forcedSlug?: string): Promise<void> {
+  async function loadTaigaBoardIntoBox(boxId: string, forcedSlug?: string, forcedSprintId?: number): Promise<void> {
     if (!getTaigaToken()) {
       overlay.toast(t('toast.taigaNeedAuth'));
       return;
@@ -211,7 +211,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       let slug = forcedSlug || box.taigaProject;
       if (!slug) {
         const my = pickMyProjects(await fetchTaigaProjects());
-        slug = my[0]?.slug;
+        slug = my.find((p) => p.slug.includes('marcos'))?.slug || my[0]?.slug;
       }
       if (!slug) {
         overlay.toast(t('toast.backlogNoSlug'));
@@ -230,9 +230,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         fetchTaigaSprints(projectId),
       ]);
       const activeSprint =
-        sprints.find((s) => s.id === updatedBox.taigaSprintId) ??
+        (forcedSprintId ? sprints.find((s) => s.id === forcedSprintId) : undefined) ??
         sprints.find((s) => !s.closed) ??
+        sprints.find((s) => s.id === updatedBox.taigaSprintId) ??
         sprints[0];
+      if (activeSprint) {
+        updatedBox.taigaSprintId = activeSprint.id;
+        updatedBox.taigaSprintName = activeSprint.name;
+      }
       const [sprintStories, sprintTasks] = activeSprint
         ? await Promise.all([
             fetchSprintStories(activeSprint.id),
@@ -240,15 +245,37 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           ])
         : [[], []];
 
-      const existingObjs = world.listObjects().filter((o) => o.meta?.boxId === boxId);
-      const byKey = new Map<string, string>();
-      for (const o of existingObjs) {
-        const k = o.meta?.taigaBoardKey as string | undefined;
-        if (k) byKey.set(k, o.id);
+      // Remove cards antigos desta caixa importados de outro projeto/sprint para evitar acúmulo
+      for (const o of world.listObjects()) {
+        if (o.meta?.boxId === boxId && typeof o.meta?.taigaBoardKey === 'string') {
+          world.removeObject(o.id);
+        }
       }
 
+      const findRoom = (matcher: (r: (typeof rooms)[number]) => boolean) =>
+        rooms.find(matcher) ?? rooms[0];
+
+      const placeAt = (
+        wx: number,
+        wz: number,
+        key: string,
+        title: string,
+        body: string,
+        bg: string,
+      ): string => {
+        const id = world.addStickyNote({ x: wx, y: 1.2, z: wz }, body);
+        world.setNoteMeta(id, { noteTitle: title, noteBg: bg });
+        const obj = world.getObject(id);
+        if (obj) {
+          obj.meta.taigaBoardKey = key;
+          obj.meta.taigaProject = slug;
+        }
+        world.renameObject(id, title);
+        return id;
+      };
+
       const placeCard = (
-        roomName: string,
+        rm: (typeof rooms)[number] | undefined,
         key: string,
         title: string,
         body: string,
@@ -256,7 +283,6 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         idx: number,
         total: number,
       ): string => {
-        const rm = rooms.find((r) => r.name === roomName) ?? rooms[0];
         const cols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(Math.max(1, total)))));
         const col = idx % cols;
         const row = Math.floor(idx / cols);
@@ -265,38 +291,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         const cellD = rm ? (rm.d - 16) / rows : 24;
         const lx = rm ? rm.x - (rm.w - 14) / 2 + cellW * (col + 0.5) : 0;
         const lz = rm ? rm.z - (rm.d - 16) / 2 + cellD * (row + 0.5) : 0;
-        const wx = updatedBox.pos.x + lx;
-        const wz = updatedBox.pos.z + lz;
-
-        const existingId = byKey.get(key);
-        if (existingId && world.getObject(existingId)) {
-          world.setNoteText(existingId, body);
-          world.setNoteMeta(existingId, { noteTitle: title, noteBg: bg });
-          const exObj = world.getObject(existingId);
-          if (exObj) {
-            exObj.meta.taigaBoardKey = key;
-            exObj.meta.taigaProject = slug;
-          }
-          world.renameObject(existingId, title);
-          return existingId;
-        }
-        const id = world.addStickyNote({ x: wx, y: 1.2, z: wz }, body);
-        world.setNoteMeta(id, { noteTitle: title, noteBg: bg });
-        const newObj = world.getObject(id);
-        if (newObj) {
-          newObj.meta.taigaBoardKey = key;
-          newObj.meta.taigaProject = slug;
-        }
-        world.renameObject(id, title);
-        byKey.set(key, id);
-        return id;
+        return placeAt(updatedBox.pos.x + lx, updatedBox.pos.z + lz, key, title, body, bg);
       };
 
+      const epicsRoom = findRoom((r) => r.kind === 'taiga-epics' || r.name.includes('picos'));
       epics.forEach((ep, i) => {
         placeCard(
-          'Ã‰picos',
+          epicsRoom,
           `epic:${ep.id}`,
-          `#${ep.ref} Ã‰PICO`,
+          `#${ep.ref} ÉPICO`,
           `${ep.subject}\nStatus: ${ep.statusName}`,
           '#e9d5ff',
           i,
@@ -304,9 +307,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         );
       });
 
+      const backlogRoom = findRoom((r) => r.kind === 'taiga-backlog' || r.name.includes('Backlog ('));
       backlogStories.forEach((us, i) => {
         placeCard(
-          'Backlog (HUs)',
+          backlogRoom,
           `backlog-us:${us.id}`,
           `#${us.ref} HU`,
           `${us.subject}\nStatus: ${us.statusName}`,
@@ -316,62 +320,70 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         );
       });
 
-      const huObjById = new Map<number, string>();
-      sprintStories.forEach((us, i) => {
-        const oid = placeCard(
-          'Sprint Â· HUs',
-          `sprint-us:${us.id}`,
-          `#${us.ref} HU`,
-          `${us.subject}\nSprint: ${activeSprint?.name ?? ''}\nStatus: ${us.statusName}`,
-          '#dbeafe',
-          i,
-          sprintStories.length,
-        );
-        huObjById.set(us.id, oid);
-      });
+      const sprintCols = rooms.filter((r) => r.kind === 'taiga-sprint-col');
+      const huRoom = sprintCols[0] ?? findRoom((r) => r.name.includes('HUs'));
+      const spBacklogRoom = sprintCols[1] ?? findRoom((r) => r.name.includes('Sprint') && r.name.includes('Backlog'));
+      const spExecRoom = sprintCols[2] ?? findRoom((r) => r.name.includes('Execu'));
+      const spImpedRoom = sprintCols[3] ?? findRoom((r) => r.name.includes('Imped'));
+      const spDoneRoom = sprintCols[4] ?? findRoom((r) => r.name.includes('Concl'));
 
       const classifyTaskCol = (tk: (typeof sprintTasks)[number]) => {
         const st = tk.statusName.toLowerCase();
         if (tk.isBlocked || st.includes('imped') || st.includes('block')) {
-          return { room: 'Sprint Â· Impedimentos', bg: '#fecaca', color: '#f87171' };
+          return { rm: spImpedRoom, bg: '#fecaca', color: '#f87171' };
         }
         if (tk.isClosed || st.includes('concl') || st.includes('done') || st.includes('closed') || st.includes('fech')) {
-          return { room: 'Sprint Â· ConcluÃ­do', bg: '#bbf7d0', color: '#4ade80' };
+          return { rm: spDoneRoom, bg: '#bbf7d0', color: '#4ade80' };
         }
         if (st.includes('exec') || st.includes('andamento') || st.includes('progress') || st.includes('atend') || st.includes('doing')) {
-          return { room: 'Sprint Â· Em ExecuÃ§Ã£o', bg: '#fef08a', color: '#facc15' };
+          return { rm: spExecRoom, bg: '#fef08a', color: '#facc15' };
         }
-        return { room: 'Sprint Â· Backlog', bg: '#e2e8f0', color: '#94a3b8' };
+        return { rm: spBacklogRoom, bg: '#e2e8f0', color: '#94a3b8' };
       };
 
-      const colCounts = new Map<string, number>();
-      const colTotals = new Map<string, number>();
-      for (const tk of sprintTasks) {
-        const c = classifyTaskCol(tk);
-        colTotals.set(c.room, (colTotals.get(c.room) ?? 0) + 1);
-      }
-      const existingLinks = world.listLinks();
-      for (const tk of sprintTasks) {
-        const c = classifyTaskCol(tk);
-        const idx = colCounts.get(c.room) ?? 0;
-        colCounts.set(c.room, idx + 1);
-        const total = colTotals.get(c.room) ?? 1;
-        const parentHu = sprintStories.find((s) => s.id === tk.userStoryId);
-        const taskObjId = placeCard(
-          c.room,
-          `task:${tk.id}`,
-          `#${tk.ref}${parentHu ? ` (HU#${parentHu.ref})` : ''}`,
-          `${tk.subject}\nStatus: ${tk.statusName}${tk.isBlocked ? ' [IMPEDIMENTO]' : ''}`,
-          c.bg,
-          idx,
-          total,
+      // Alinha cada HU da Sprint em uma linha horizontal atravessando as 5 colunas (1:N com suas tarefas)
+      const totalRows = Math.max(1, sprintStories.length);
+      const rowHeight = huRoom ? (huRoom.d - 14) / totalRows : 20;
+      const startZ = huRoom ? updatedBox.pos.z + huRoom.z - (huRoom.d - 14) / 2 : updatedBox.pos.z;
+
+      sprintStories.forEach((us, rowIdx) => {
+        const rowZ = startZ + rowHeight * (rowIdx + 0.5);
+        const huX = updatedBox.pos.x + (huRoom?.x ?? 0);
+        const huObjId = placeAt(
+          huX,
+          rowZ,
+          `sprint-us:${us.id}`,
+          `#${us.ref} HU`,
+          `${us.subject}\nSprint: ${activeSprint?.name ?? ''}\nStatus: ${us.statusName}`,
+          '#dbeafe',
         );
-        if (tk.userStoryId !== null) {
-          const huObjId = huObjById.get(tk.userStoryId);
-          if (
-            huObjId &&
-            !existingLinks.some((l) => l.fromId === huObjId && l.toId === taskObjId)
-          ) {
+
+        const rowTasks = sprintTasks.filter((t) => t.userStoryId === us.id);
+        const byCol = new Map<string, typeof rowTasks>();
+        for (const tk of rowTasks) {
+          const c = classifyTaskCol(tk);
+          const colId = c.rm?.id ?? 'default';
+          const list = byCol.get(colId) ?? [];
+          list.push(tk);
+          byCol.set(colId, list);
+        }
+
+        for (const colTasks of byCol.values()) {
+          const n = colTasks.length;
+          colTasks.forEach((tk, kIdx) => {
+            const c = classifyTaskCol(tk);
+            const colRm = c.rm;
+            if (!colRm) return;
+            const spread = n > 1 ? (kIdx - (n - 1) / 2) * Math.min(10, (colRm.w - 8) / n) : 0;
+            const tx = updatedBox.pos.x + colRm.x + spread;
+            const taskObjId = placeAt(
+              tx,
+              rowZ,
+              `task:${tk.id}`,
+              `#${tk.ref} (HU#${us.ref})`,
+              `${tk.subject}\nStatus: ${tk.statusName}${tk.isBlocked ? ' [IMPEDIMENTO]' : ''}`,
+              c.bg,
+            );
             world.addLink({
               fromType: 'object',
               fromId: huObjId,
@@ -380,9 +392,9 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
               label: `#${tk.ref}`,
               color: c.color,
             });
-          }
+          });
         }
-      }
+      });
 
       blueprint.sync(world);
       refreshBoxes();
@@ -1476,7 +1488,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
               void flushCloudSyncNow();
               overlay.toast(t('toast.templateApplied'));
             },
-            onLoadTaigaBoard: (projectSlug) => loadTaigaBoardIntoBox(box.id, projectSlug),
+            onLoadTaigaBoard: (projectSlug, sprintId) => loadTaigaBoardIntoBox(box.id, projectSlug, sprintId),
+            loadProjectSprints: async (projectSlug) => {
+              const pid = await resolveProjectId(projectSlug);
+              const sprints = await fetchTaigaSprints(pid);
+              return sprints.map((s) => ({ id: s.id, name: s.name, closed: s.closed }));
+            },
             onRemoveWall: (wid) => {
               world.removeBoxWall(box.id, wid);
               blueprint.sync(world);
