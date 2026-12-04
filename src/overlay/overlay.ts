@@ -3018,6 +3018,222 @@ export class DomOverlay implements IOverlay {
     this.root.appendChild(m);
   }
 
+  /** Modal procedural de configuração de Negócio / Projeto / Salas / Paredes / Links. */
+  showBoxConfigModal(spec: {
+    box: {
+      id: string;
+      name: string;
+      category?: 'personal' | 'taiga' | 'negocio';
+      clientName?: string;
+      budget?: string;
+      businessStatus?: 'triagem' | 'negociando' | 'fechada' | 'perdida' | 'arquivados';
+      walls?: Array<{ id: string; x1: number; z1: number; x2: number; z2: number }>;
+      rooms?: Array<{ id: string; name: string }>;
+    };
+    otherBoxes: Array<{ id: string; name: string }>;
+    onSaveMeta: (patch: {
+      category: 'personal' | 'taiga' | 'negocio';
+      clientName: string;
+      budget: string;
+      businessStatus: 'triagem' | 'negociando' | 'fechada' | 'perdida' | 'arquivados';
+    }) => void;
+    onApplyTemplate: (template: 'personal' | 'taiga' | 'negocio') => void;
+    onRemoveWall: (wallId: string) => void;
+    onRemoveRoom: (roomId: string) => void;
+    onLinkToBox: (targetBoxId: string, label: string) => void;
+  }): void {
+    const existing = this.root.querySelector('.tron-grid-modal');
+    if (existing) existing.remove();
+
+    const m = document.createElement('div');
+    m.className = 'tron-grid-modal';
+    m.style.pointerEvents = 'auto';
+    const card = document.createElement('div');
+    card.className = 'tron-grid-card';
+    card.style.pointerEvents = 'auto';
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    const cleanup = () => {
+      window.removeEventListener('keydown', onKey);
+      m.remove();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cleanup();
+    };
+    window.addEventListener('keydown', onKey);
+    m.addEventListener('click', (e) => {
+      if (e.target === m) cleanup();
+    });
+
+    const header = document.createElement('div');
+    header.className = 'tron-grid-header';
+    const title = document.createElement('h2');
+    title.className = 'tron-grid-title';
+    title.textContent = `⚡ ${spec.box.name}`;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'boxes-close';
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', cleanup);
+    header.append(title, closeBtn);
+    card.appendChild(header);
+
+    const catLbl = document.createElement('label');
+    catLbl.className = 'tron-pick-label';
+    catLbl.textContent = 'Modelo do Ambiente / Projeto';
+    const catSel = document.createElement('select');
+    catSel.className = 'tron-nick-input';
+    catSel.innerHTML =
+      `<option value="personal">🏠 Pessoal (Salas livres / Família / Saúde)</option>` +
+      `<option value="taiga">📋 Taiga (Épicos / HUs / Sprints / QA)</option>` +
+      `<option value="negocio">💼 Negócio (Cliente / Orçamento / 6 Etapas)</option>`;
+    catSel.value = spec.box.category ?? 'personal';
+
+    const clientLbl = document.createElement('label');
+    clientLbl.className = 'tron-pick-label';
+    clientLbl.textContent = 'Cliente (opcional)';
+    const clientIn = document.createElement('input');
+    clientIn.type = 'text';
+    clientIn.className = 'tron-nick-input';
+    clientIn.placeholder = 'ex.: Acme Corp (mesmo cliente pode ter vários negócios)';
+    clientIn.value = spec.box.clientName ?? '';
+
+    const budgetLbl = document.createElement('label');
+    budgetLbl.className = 'tron-pick-label';
+    budgetLbl.textContent = 'Orçamento';
+    const budgetIn = document.createElement('input');
+    budgetIn.type = 'text';
+    budgetIn.className = 'tron-nick-input';
+    budgetIn.placeholder = 'ex.: R$ 45.000,00';
+    budgetIn.value = spec.box.budget ?? '';
+
+    const statusLbl = document.createElement('label');
+    statusLbl.className = 'tron-pick-label';
+    statusLbl.textContent = 'Status do Negócio';
+    const statusSel = document.createElement('select');
+    statusSel.className = 'tron-nick-input';
+    statusSel.innerHTML =
+      `<option value="triagem">Em triagem</option>` +
+      `<option value="negociando">Negociando</option>` +
+      `<option value="fechada">Fechada</option>` +
+      `<option value="perdida">Perdida</option>` +
+      `<option value="arquivados">Arquivados</option>`;
+    statusSel.value = spec.box.businessStatus ?? 'triagem';
+
+    const saveMetaBtn = document.createElement('button');
+    saveMetaBtn.type = 'button';
+    saveMetaBtn.className = 'tron-start-btn';
+    saveMetaBtn.style.marginTop = '10px';
+    saveMetaBtn.textContent = '💾 Salvar Dados do Projeto / Negócio';
+    saveMetaBtn.addEventListener('click', () => {
+      spec.onSaveMeta({
+        category: catSel.value as 'personal' | 'taiga' | 'negocio',
+        clientName: clientIn.value,
+        budget: budgetIn.value,
+        businessStatus: statusSel.value as 'triagem' | 'negociando' | 'fechada' | 'perdida' | 'arquivados',
+      });
+      cleanup();
+    });
+
+    const tplLbl = document.createElement('div');
+    tplLbl.className = 'tron-pick-label';
+    tplLbl.style.marginTop = '12px';
+    tplLbl.textContent = 'Gerar Planta Procedural (Salas + Paredes + Fluxo TRON)';
+    const tplRow = document.createElement('div');
+    tplRow.className = 'tron-mode-row';
+    const mkTplBtn = (label: string, tpl: 'personal' | 'taiga' | 'negocio') => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tron-mode-btn';
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        spec.onApplyTemplate(tpl);
+        cleanup();
+      });
+      return b;
+    };
+    tplRow.append(
+      mkTplBtn('💼 Negócio (6 Etapas)', 'negocio'),
+      mkTplBtn('📋 Taiga (Épicos/Sprint)', 'taiga'),
+      mkTplBtn('🏠 Pessoal (Família/Saúde)', 'personal'),
+    );
+
+    card.append(catLbl, catSel, clientLbl, clientIn, budgetLbl, budgetIn, statusLbl, statusSel, saveMetaBtn, tplLbl, tplRow);
+
+    if (spec.otherBoxes.length > 0) {
+      const linkLbl = document.createElement('div');
+      linkLbl.className = 'tron-pick-label';
+      linkLbl.style.marginTop = '12px';
+      linkLbl.textContent = '⚡ Criar Link Visual Animado para Outro Negócio / Caixa';
+      const linkRow = document.createElement('div');
+      linkRow.className = 'tron-nick-row';
+      const linkSel = document.createElement('select');
+      linkSel.className = 'tron-nick-input';
+      for (const ob of spec.otherBoxes) {
+        const o = document.createElement('option');
+        o.value = ob.id;
+        o.textContent = ob.name;
+        linkSel.appendChild(o);
+      }
+      const linkBtn = document.createElement('button');
+      linkBtn.type = 'button';
+      linkBtn.className = 'tron-nick-save-btn';
+      linkBtn.textContent = 'Ligar ⚡';
+      linkBtn.addEventListener('click', () => {
+        if (linkSel.value) {
+          spec.onLinkToBox(linkSel.value, 'Conexão');
+          cleanup();
+        }
+      });
+      linkRow.append(linkSel, linkBtn);
+      card.append(linkLbl, linkRow);
+    }
+
+    if ((spec.box.rooms?.length ?? 0) > 0 || (spec.box.walls?.length ?? 0) > 0) {
+      const listLbl = document.createElement('div');
+      listLbl.className = 'tron-pick-label';
+      listLbl.style.marginTop = '12px';
+      listLbl.textContent = `Salas (${spec.box.rooms?.length ?? 0}) & Paredes (${spec.box.walls?.length ?? 0})`;
+      const listBox = document.createElement('div');
+      listBox.className = 'tron-ranking-box';
+      for (const rm of spec.box.rooms ?? []) {
+        const r = document.createElement('div');
+        r.className = 'tron-ranking-row';
+        r.innerHTML = `<span>Sala</span><span class="tron-ranking-nick">${rm.name}</span><span></span>`;
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'tron-nick-save-btn';
+        del.textContent = '✕';
+        del.addEventListener('click', () => {
+          spec.onRemoveRoom(rm.id);
+          r.remove();
+        });
+        r.appendChild(del);
+        listBox.appendChild(r);
+      }
+      for (const w of spec.box.walls ?? []) {
+        const r = document.createElement('div');
+        r.className = 'tron-ranking-row';
+        r.innerHTML = `<span>Parede</span><span class="tron-ranking-nick">(${Math.round(w.x1)},${Math.round(w.z1)}) → (${Math.round(w.x2)},${Math.round(w.z2)})</span><span></span>`;
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'tron-nick-save-btn';
+        del.textContent = '✕';
+        del.addEventListener('click', () => {
+          spec.onRemoveWall(w.id);
+          r.remove();
+        });
+        r.appendChild(del);
+        listBox.appendChild(r);
+      }
+      card.append(listLbl, listBox);
+    }
+
+    m.appendChild(card);
+    this.root.appendChild(m);
+  }
+
   /** PR4.15 — Modal interativo de escolha de Sprint para a caixa. */
   showSprintPickerModal(spec: {
     boxName: string;

@@ -9,14 +9,19 @@
  * mas em código puro e testável sem DOM/WebGL.
  */
 import type {
+  BoxCategory,
   BoxEntityData,
   BoxType,
   BumpObjectData,
+  BusinessStatus,
   CameraState,
   KanbanLane,
   PhysicsConfig,
   Pose,
   RoomConfig,
+  RoomWall,
+  RoomZone,
+  SceneLink,
   SceneSnapshot,
   TaigaStory,
   Vec3,
@@ -107,6 +112,8 @@ export class World {
   // para ela automaticamente. Itens pertencem à caixa via `meta.boxId`.
   private boxes = new Map<string, BoxEntityData>();
   private currentBoxId = 'box-default';
+  /** Ligações visuais animadas entre itens, salas e caixas/negócios. */
+  private links = new Map<string, SceneLink>();
   private roomsCreated = new Set<string>();
   /** PR4.3 — dirty flag do dashboard ROOT: assinatura dos stats por caixa. */
   private dashSig = new Map<string, string>();
@@ -348,6 +355,283 @@ export class World {
     this.setCurrentBox(id);
     this.dirty = true;
     return box;
+  }
+
+  /** Atualiza metadados de Negócio/Projeto (categoria, cliente, orçamento, status). */
+  updateBoxMeta(
+    boxId: string,
+    patch: {
+      category?: BoxCategory;
+      clientName?: string;
+      budget?: string;
+      businessStatus?: BusinessStatus;
+    },
+  ): boolean {
+    const box = this.boxes.get(boxId);
+    if (!box) return false;
+    if (patch.category !== undefined) box.category = patch.category;
+    if (patch.clientName !== undefined) box.clientName = patch.clientName.trim() || undefined;
+    if (patch.budget !== undefined) box.budget = patch.budget.trim() || undefined;
+    if (patch.businessStatus !== undefined) box.businessStatus = patch.businessStatus;
+    this.dirty = true;
+    return true;
+  }
+
+  /** Adiciona uma parede divisória (Ponto A -> Ponto B local à caixa), com snap nas bordas/extremidades. */
+  addBoxWall(boxId: string, x1: number, z1: number, x2: number, z2: number, color = '#00d2ff'): RoomWall | null {
+    const box = this.boxes.get(boxId);
+    if (!box) return null;
+    const hs = box.halfSize;
+    const snapCoord = (v: number) => {
+      if (Math.abs(v - hs) <= 8) return hs;
+      if (Math.abs(v + hs) <= 8) return -hs;
+      return Math.max(-hs, Math.min(hs, Math.round(v * 2) / 2));
+    };
+    const sx1 = snapCoord(x1);
+    const sz1 = snapCoord(z1);
+    const sx2 = snapCoord(x2);
+    const sz2 = snapCoord(z2);
+    if (Math.hypot(sx2 - sx1, sz2 - sz1) < 4) return null;
+    const wall: RoomWall = {
+      id: `wall_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      x1: sx1,
+      z1: sz1,
+      x2: sx2,
+      z2: sz2,
+      color,
+    };
+    box.walls = [...(box.walls ?? []), wall];
+    this.dirty = true;
+    return wall;
+  }
+
+  updateBoxWall(boxId: string, wallId: string, patch: Partial<Omit<RoomWall, 'id'>>): boolean {
+    const box = this.boxes.get(boxId);
+    const wall = box?.walls?.find((w) => w.id === wallId);
+    if (!box || !wall) return false;
+    const hs = box.halfSize;
+    const clamp = (v: number) => Math.max(-hs, Math.min(hs, v));
+    if (typeof patch.x1 === 'number') wall.x1 = clamp(patch.x1);
+    if (typeof patch.z1 === 'number') wall.z1 = clamp(patch.z1);
+    if (typeof patch.x2 === 'number') wall.x2 = clamp(patch.x2);
+    if (typeof patch.z2 === 'number') wall.z2 = clamp(patch.z2);
+    if (typeof patch.color === 'string') wall.color = patch.color;
+    this.dirty = true;
+    return true;
+  }
+
+  removeBoxWall(boxId: string, wallId: string): boolean {
+    const box = this.boxes.get(boxId);
+    if (!box?.walls) return false;
+    const before = box.walls.length;
+    box.walls = box.walls.filter((w) => w.id !== wallId);
+    if (box.walls.length === before) return false;
+    this.dirty = true;
+    return true;
+  }
+
+  addBoxRoom(boxId: string, room: Omit<RoomZone, 'id'>): RoomZone | null {
+    const box = this.boxes.get(boxId);
+    if (!box) return null;
+    const zone: RoomZone = {
+      id: `room_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      ...room,
+      name: room.name.trim().slice(0, 48) || 'Sala',
+    };
+    box.rooms = [...(box.rooms ?? []), zone];
+    this.dirty = true;
+    return zone;
+  }
+
+  updateBoxRoom(boxId: string, roomId: string, patch: Partial<Omit<RoomZone, 'id'>>): boolean {
+    const box = this.boxes.get(boxId);
+    const room = box?.rooms?.find((r) => r.id === roomId);
+    if (!box || !room) return false;
+    if (typeof patch.name === 'string' && patch.name.trim()) room.name = patch.name.trim().slice(0, 48);
+    if (typeof patch.x === 'number') room.x = patch.x;
+    if (typeof patch.z === 'number') room.z = patch.z;
+    if (typeof patch.w === 'number') room.w = Math.max(20, patch.w);
+    if (typeof patch.d === 'number') room.d = Math.max(20, patch.d);
+    if (typeof patch.color === 'string') room.color = patch.color;
+    this.dirty = true;
+    return true;
+  }
+
+  removeBoxRoom(boxId: string, roomId: string): boolean {
+    const box = this.boxes.get(boxId);
+    if (!box?.rooms) return false;
+    const before = box.rooms.length;
+    box.rooms = box.rooms.filter((r) => r.id !== roomId);
+    if (box.rooms.length === before) return false;
+    for (const [lid, l] of this.links) {
+      if ((l.fromType === 'room' && l.fromId === roomId) || (l.toType === 'room' && l.toId === roomId)) {
+        this.links.delete(lid);
+      }
+    }
+    this.dirty = true;
+    return true;
+  }
+
+  getRoomAt(boxId: string, worldX: number, worldZ: number): RoomZone | null {
+    const box = this.boxes.get(boxId);
+    if (!box?.rooms) return null;
+    const lx = worldX - box.pos.x;
+    const lz = worldZ - box.pos.z;
+    return (
+      box.rooms.find(
+        (r) => lx >= r.x - r.w / 2 && lx <= r.x + r.w / 2 && lz >= r.z - r.d / 2 && lz <= r.z + r.d / 2,
+      ) ?? null
+    );
+  }
+
+  addLink(spec: Omit<SceneLink, 'id'>): SceneLink {
+    const link: SceneLink = {
+      id: `lnk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      ...spec,
+      color: spec.color ?? '#fb923c',
+    };
+    this.links.set(link.id, link);
+    this.dirty = true;
+    return link;
+  }
+
+  removeLink(id: string): boolean {
+    const ok = this.links.delete(id);
+    if (ok) this.dirty = true;
+    return ok;
+  }
+
+  listLinks(): SceneLink[] {
+    return [...this.links.values()].map((l) => ({ ...l }));
+  }
+
+  /**
+   * Gera proceduralmente salas, paredes TRON e links de fluxo para um andar/caixa:
+   * - 'negocio': 6 etapas (Captação -> Proposta -> Contrato -> Assinatura -> Execução -> Resultado)
+   * - 'taiga':   4 salas (Épicos -> Backlog HUs -> Sprint Ativa -> Validação / QA)
+   * - 'personal': 3 salas (Família, Saúde, Finanças)
+   */
+  applyBoxTemplate(boxId: string, template: BoxCategory): boolean {
+    const box = this.boxes.get(boxId);
+    if (!box) return false;
+    const hs = box.halfSize;
+    box.category = template;
+    box.walls = [];
+    box.rooms = [];
+    // Limpa links de salas antigas desta caixa
+    const prefix = `${boxId}:`;
+    for (const [lid, l] of this.links) {
+      if (l.fromId.startsWith(prefix) || l.toId.startsWith(prefix)) this.links.delete(lid);
+    }
+
+    if (template === 'negocio') {
+      if (!box.businessStatus) box.businessStatus = 'triagem';
+      const stages = [
+        { name: '1. Captação', color: '#38bdf8' },
+        { name: '2. Proposta', color: '#22d3ee' },
+        { name: '3. Contrato', color: '#a78bfa' },
+        { name: '4. Assinatura', color: '#fb923c' },
+        { name: '5. Execução', color: '#facc15' },
+        { name: '6. Resultado', color: '#34d399' },
+      ];
+      const colW = (hs * 2) / 3;
+      const rowD = hs;
+      // Paredes dividindo em 3 colunas x 2 linhas
+      this.addBoxWall(boxId, -hs / 3, -hs, -hs / 3, hs, '#00d2ff');
+      this.addBoxWall(boxId, hs / 3, -hs, hs / 3, hs, '#00d2ff');
+      this.addBoxWall(boxId, -hs, 0, hs, 0, '#fb923c');
+      const createdRooms: RoomZone[] = [];
+      stages.forEach((st, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        const cx = -hs + colW * (col + 0.5);
+        const cz = -hs + rowD * (row + 0.5);
+        const r = this.addBoxRoom(boxId, {
+          name: st.name,
+          kind: 'negocio-stage',
+          x: cx,
+          z: cz,
+          w: colW - 8,
+          d: rowD - 8,
+          color: st.color,
+        });
+        if (r) createdRooms.push(r);
+      });
+      for (let i = 0; i < createdRooms.length - 1; i++) {
+        this.addLink({
+          fromType: 'room',
+          fromId: createdRooms[i]!.id,
+          toType: 'room',
+          toId: createdRooms[i + 1]!.id,
+          label: 'Fluxo',
+          color: '#fb923c',
+        });
+      }
+      this.dirty = true;
+      return true;
+    }
+
+    if (template === 'taiga') {
+      const stages = [
+        { name: 'Épicos', color: '#a855f7' },
+        { name: 'Backlog (HUs)', color: '#38bdf8' },
+        { name: 'Sprint Ativa', color: '#facc15' },
+        { name: 'Validação / QA', color: '#4ade80' },
+      ];
+      this.addBoxWall(boxId, 0, -hs, 0, hs, '#38bdf8');
+      this.addBoxWall(boxId, -hs, 0, hs, 0, '#a855f7');
+      const createdRooms: RoomZone[] = [];
+      stages.forEach((st, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const cx = (col === 0 ? -0.5 : 0.5) * hs;
+        const cz = (row === 0 ? -0.5 : 0.5) * hs;
+        const r = this.addBoxRoom(boxId, {
+          name: st.name,
+          kind: 'taiga-stage',
+          x: cx,
+          z: cz,
+          w: hs - 8,
+          d: hs - 8,
+          color: st.color,
+        });
+        if (r) createdRooms.push(r);
+      });
+      for (let i = 0; i < createdRooms.length - 1; i++) {
+        this.addLink({
+          fromType: 'room',
+          fromId: createdRooms[i]!.id,
+          toType: 'room',
+          toId: createdRooms[i + 1]!.id,
+          label: 'Sprint',
+          color: '#38bdf8',
+        });
+      }
+      this.dirty = true;
+      return true;
+    }
+
+    // 'personal'
+    this.addBoxWall(boxId, -hs / 3, -hs, -hs / 3, hs, '#38bdf8');
+    this.addBoxWall(boxId, hs / 3, -hs, hs / 3, hs, '#34d399');
+    const pRooms = [
+      { name: 'Família', x: (-2 * hs) / 3, z: 0, color: '#fb923c' },
+      { name: 'Saúde', x: 0, z: 0, color: '#34d399' },
+      { name: 'Finanças', x: (2 * hs) / 3, z: 0, color: '#38bdf8' },
+    ];
+    for (const pr of pRooms) {
+      this.addBoxRoom(boxId, {
+        name: pr.name,
+        kind: 'personal-room',
+        x: pr.x,
+        z: pr.z,
+        w: (hs * 2) / 3 - 8,
+        d: hs * 2 - 8,
+        color: pr.color,
+      });
+    }
+    this.dirty = true;
+    return true;
   }
 
   /** PR4.2 — renomeia a caixa (painel). false se o id não existe. */
@@ -3537,6 +3821,7 @@ export class World {
       objects: [...this.entries.values()].map((e) => ({ ...e.data, pose: { ...e.data.pose } })),
       camera: this.camera.getState(),
       piles: this.piles.serialize(),
+      links: this.listLinks(),
     };
   }
 
@@ -3570,7 +3855,19 @@ export class World {
         if (Array.isArray(b.kanbanLanes) && b.kanbanLanes.length) nova.kanbanLanes = b.kanbanLanes;
         // PR4.16 — favorito do usuário (filtro do painel de andares)
         if (b.isFavorite === true) nova.isFavorite = true;
+        if (b.category) nova.category = b.category;
+        if (typeof b.clientName === 'string' && b.clientName) nova.clientName = b.clientName;
+        if (typeof b.budget === 'string' && b.budget) nova.budget = b.budget;
+        if (b.businessStatus) nova.businessStatus = b.businessStatus;
+        if (Array.isArray(b.walls)) nova.walls = b.walls.map((w) => ({ ...w }));
+        if (Array.isArray(b.rooms)) nova.rooms = b.rooms.map((r) => ({ ...r }));
         this.boxes.set(b.id, nova);
+      }
+    }
+    this.links.clear();
+    if (Array.isArray(snap.links)) {
+      for (const l of snap.links) {
+        if (l && typeof l.id === 'string') this.links.set(l.id, { ...l });
       }
     }
     if (this.boxes.size === 0) {

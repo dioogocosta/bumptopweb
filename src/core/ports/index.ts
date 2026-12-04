@@ -21,14 +21,19 @@ import type { Theme } from '../theme/theme';
 
 // Re-exporta os tipos de domínio p/ conveniência dos adapters.
 export type {
+  BoxCategory,
   BoxType,
   BumpObjectData,
+  BusinessStatus,
   CameraState,
   KanbanLane,
   PhysicsConfig,
   PileLayout,
   Pose,
   RoomConfig,
+  RoomWall,
+  RoomZone,
+  SceneLink,
   SceneSnapshot,
   TaigaStory,
   Vec3,

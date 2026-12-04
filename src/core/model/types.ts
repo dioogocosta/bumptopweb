@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Tipos de domÃ­nio do BumpTop â€” PUROS (sem DOM/WebGL/SQL).
  * Espelham o bitmask de `ObjectType` do original (`BT_Actor.h`) e o modelo
  * `VisualPhysicsActor` do port Mac: um objeto tem pose (fÃ­sica) + representaÃ§Ã£o
@@ -106,8 +106,8 @@ export interface SceneSnapshot {
    * snapshot sem `boxes` = mundo antigo â†’ vira 1 caixa padrÃ£o no centro.
    */
   boxes?: BoxEntityData[];
-  /** PR4a â€” caixa ativa (onde novas pastas/notas nascem). Opcional (mundo antigo). */
   currentBoxId?: string;
+  links?: SceneLink[];
 }
 
 export interface CameraState {
@@ -177,6 +177,40 @@ export const DEFAULT_ROOM: RoomConfig = {
 /** PR4a â€” tipos de caixa. 'root'/'kanban' no PR 4.3; 'backlog' no PR 4.5; 'sprint' no PR 4.6. */
 export type BoxType = 'comum' | 'root' | 'kanban' | 'backlog' | 'sprint';
 
+export type BoxCategory = 'personal' | 'taiga' | 'negocio';
+export type BusinessStatus = 'triagem' | 'negociando' | 'fechada' | 'perdida' | 'arquivados';
+
+export interface RoomWall {
+  id: string;
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  color?: string;
+  height?: number;
+}
+
+export interface RoomZone {
+  id: string;
+  name: string;
+  kind?: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  color?: string;
+}
+
+export interface SceneLink {
+  id: string;
+  fromType: 'object' | 'box' | 'room';
+  fromId: string;
+  toType: 'object' | 'box' | 'room';
+  toId: string;
+  label?: string;
+  color?: string;
+}
+
 /**
  * PR4.6 â€” configuraÃ§Ã£o de uma raia Kanban (nome, cor, mapeamento de status do Taiga).
  */
@@ -214,6 +248,18 @@ export interface BoxEntityData {
   kanbanLanes?: KanbanLane[];
   /** PR4.15 - favorito do usuario (p/ filtro no painel de andares). */
   isFavorite?: boolean;
+  /** Categoria generalista do andar/projeto (Pessoal, Taiga ou Negócio). */
+  category?: BoxCategory;
+  /** Nome do cliente (para cenários de Negócio — mesmo cliente pode ter vários negócios). */
+  clientName?: string;
+  /** Orçamento distinto do negócio. */
+  budget?: string;
+  /** Status do negócio/projeto. */
+  businessStatus?: BusinessStatus;
+  /** Paredes divisórias internas (Ponto A -> Ponto B). */
+  walls?: RoomWall[];
+  /** Salas/departamentos nomeados dentro do andar. */
+  rooms?: RoomZone[];
 }
 
 /** PR4.5 â€” user story do Taiga (sÃ³ leitura; chega do adapter `src/taiga/`). */

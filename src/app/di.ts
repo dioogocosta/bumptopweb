@@ -11,6 +11,7 @@ import type { ContextMenuItem, IFileSystem, IRepo, InputAction } from '@core/por
 import { isLang, setLang, t } from '@core/i18n/i18n';
 import { RapierPhysics } from '@physics/rapier/rapierPhysics';
 import { ThreeRenderer } from '@render/three/threeRenderer';
+import { BlueprintOverlay } from '@render/three/BlueprintOverlay';
 import { SqliteRepo } from '@persistence/sqlite/sqliteRepo';
 import { PointerInput } from '@input/pointer/pointerInput';
 import { DomOverlay } from '@overlay/overlay';
@@ -75,6 +76,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   initTaigaTokenFromUrl();
   const renderer = new ThreeRenderer();
   await renderer.init(sceneRoot, DEFAULT_ROOM);
+  const blueprint = new BlueprintOverlay(renderer.getScene());
 
   const physics = new RapierPhysics();
   const repo = new SqliteRepo();
@@ -336,6 +338,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       world.setCurrentBox(vis[0]!.id);
     }
     buildingView.setBoxes(vis);
+    buildingView.setLinks(world.listLinks());
     buildingView.selectFloor(world.getCurrentBoxId());
     updateBuildingStats();
     overlay.setViewMode(viewMode);
@@ -809,6 +812,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   let ctxScreen: { x: number; y: number } = { x: 0, y: 0 };
   // Rastreio de arraste p/ detectar "soltar em pasta" (moveInto, M2)
   let dragSourceId: string | null = null;
+  let wallDrawStart: { x: number; z: number } | null = null;
+  let pendingLinkSource: { type: 'object' | 'box' | 'room'; id: string } | null = null;
   /**
    * Última pasta sob o cursor durante o arraste (excluindo o arrastado).
    * A pasta é empurrada pelo corpo cinemático do arrastado e pode deslizar
@@ -1147,6 +1152,120 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     } else if (a === 'editNote' && ctxTarget && world.isStickyNote(ctxTarget)) {
       // PR12 — menu "Editar nota" abre o EDITOR RICO
       openNoteEditor(ctxTarget);
+    } else if (a === 'drawWall' && ctxFloorPoint) {
+      wallDrawStart = { x: ctxFloorPoint.x, z: ctxFloorPoint.z };
+      blueprint.setWallPreview(wallDrawStart, wallDrawStart);
+      overlay.toast(t('toast.wallPickB'));
+    } else if (a === 'addRoom' && ctxFloorPoint) {
+      const box = world.getBox(world.getCurrentBoxId());
+      if (box) {
+        const screen = renderer.projectToScreen(ctxFloorPoint);
+        void overlay
+          .editNote({ x: screen.x, y: screen.y }, '', 'Nome da sala (ex.: Família, Saúde, Proposta)')
+          .then((name) => {
+            const clean = name.trim();
+            if (!clean) return;
+            const rm = world.addBoxRoom(box.id, {
+              name: clean,
+              x: ctxFloorPoint!.x - box.pos.x,
+              z: ctxFloorPoint!.z - box.pos.z,
+              w: 75,
+              d: 75,
+              color: '#38bdf8',
+            });
+            if (rm) {
+              blueprint.sync(world);
+              refreshBoxes();
+              void flushCloudSyncNow();
+              overlay.toast(t('toast.roomCreated', { name: rm.name }));
+            }
+          });
+      }
+    } else if (a === 'linkFrom') {
+      if (ctxTarget) {
+        pendingLinkSource = { type: 'object', id: ctxTarget };
+        overlay.toast(t('toast.linkPickTarget'));
+      } else if (ctxFloorPoint) {
+        const rm = world.getRoomAt(world.getCurrentBoxId(), ctxFloorPoint.x, ctxFloorPoint.z);
+        pendingLinkSource = rm
+          ? { type: 'room', id: rm.id }
+          : { type: 'box', id: world.getCurrentBoxId() };
+        overlay.toast(t('toast.linkPickTarget'));
+      }
+    } else if (a === 'linkTo' && pendingLinkSource) {
+      const target = ctxTarget
+        ? { type: 'object' as const, id: ctxTarget }
+        : ctxFloorPoint
+          ? (() => {
+              const rm = world.getRoomAt(world.getCurrentBoxId(), ctxFloorPoint.x, ctxFloorPoint.z);
+              return rm
+                ? { type: 'room' as const, id: rm.id }
+                : { type: 'box' as const, id: world.getCurrentBoxId() };
+            })()
+          : null;
+      if (target && target.id !== pendingLinkSource.id) {
+        world.addLink({
+          fromType: pendingLinkSource.type,
+          fromId: pendingLinkSource.id,
+          toType: target.type,
+          toId: target.id,
+          color: '#fb923c',
+        });
+        pendingLinkSource = null;
+        blueprint.sync(world);
+        refreshBoxes();
+        void flushCloudSyncNow();
+        overlay.toast(t('toast.linkCreated'));
+      }
+    } else if (a === 'configProject') {
+      const box = world.getBox(world.getCurrentBoxId());
+      if (box) {
+        overlay.showBoxConfigModal({
+          box,
+          otherBoxes: world
+            .listBoxes()
+            .filter((b) => b.id !== box.id)
+            .map((b) => ({ id: b.id, name: b.name })),
+          onSaveMeta: (patch) => {
+            world.updateBoxMeta(box.id, patch);
+            refreshBoxes();
+            void flushCloudSyncNow();
+          },
+          onApplyTemplate: (tpl) => {
+            world.applyBoxTemplate(box.id, tpl);
+            blueprint.sync(world);
+            refreshBoxes();
+            void flushCloudSyncNow();
+            overlay.toast(t('toast.templateApplied'));
+          },
+          onRemoveWall: (wid) => {
+            world.removeBoxWall(box.id, wid);
+            blueprint.sync(world);
+            refreshBoxes();
+            void flushCloudSyncNow();
+          },
+          onRemoveRoom: (rid) => {
+            world.removeBoxRoom(box.id, rid);
+            blueprint.sync(world);
+            refreshBoxes();
+            void flushCloudSyncNow();
+          },
+          onLinkToBox: (targetBoxId, label) => {
+            world.addLink({
+              fromType: 'box',
+              fromId: box.id,
+              toType: 'box',
+              toId: targetBoxId,
+              label,
+              color: '#fb923c',
+            });
+            blueprint.sync(world);
+            refreshBoxes();
+            void flushCloudSyncNow();
+            overlay.toast(t('toast.linkCreated'));
+          },
+        });
+      }
     }
     ctxTarget = null;
     ctxTargets = [];
@@ -1256,6 +1375,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         if (ctxTargets.length >= 2) {
           items.push({ label: t('menu.makePile'), action: 'makePile', hint: t('hint.makePile') });
         }
+        items.push({ label: t('menu.linkFrom'), action: 'linkFrom' });
+        if (pendingLinkSource && pendingLinkSource.id !== ctxTarget) {
+          items.push({ label: t('menu.linkTo'), action: 'linkTo' });
+        }
         items.push({ label: t('menu.delete'), action: 'delete', danger: true, hint: t('hint.delete') });
       }
       // Chão vazio → criar nota adesiva + auto-pilha por tipo (M6 / Fase 7) + toggles P1
@@ -1263,6 +1386,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         ctxFloorPoint = { ...action.world };
         items.push({ label: t('menu.newNote'), action: 'newNote', hint: t('hint.newNote') });
         items.push({ label: t('menu.newFolder'), action: 'newFolder', hint: t('hint.newFolder') });
+        items.push({ label: t('menu.drawWall'), action: 'drawWall' });
+        items.push({ label: t('menu.addRoom'), action: 'addRoom' });
+        items.push({ label: t('menu.configProject'), action: 'configProject' });
+        items.push({ label: t('menu.linkFrom'), action: 'linkFrom' });
+        if (pendingLinkSource) {
+          items.push({ label: t('menu.linkTo'), action: 'linkTo' });
+        }
         items.push({ label: t('menu.autoPile'), action: 'autoPile', hint: t('hint.autoPile') });
         items.push({
           label: `${t('menu.toggleAutoAlign')} (${world.isAutoAlign() ? '✓' : '✗'})`,
@@ -1299,6 +1429,35 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       const target = world.pickObjectAt(action.world);
       if (target) openAndShow(target);
       return;
+    }
+
+    // Desenho interativo de parede TRON (Ponto A -> Ponto B)
+    if (wallDrawStart) {
+      if ((action.type === 'hover' || action.type === 'pointerMove') && 'world' in action) {
+        blueprint.setWallPreview(wallDrawStart, action.world);
+        return;
+      }
+      if (action.type === 'pointerDown' && 'world' in action) {
+        const box = world.getBox(world.getCurrentBoxId());
+        if (box) {
+          const w = world.addBoxWall(
+            box.id,
+            wallDrawStart.x - box.pos.x,
+            wallDrawStart.z - box.pos.z,
+            action.world.x - box.pos.x,
+            action.world.z - box.pos.z,
+          );
+          if (w) {
+            blueprint.sync(world);
+            refreshBoxes();
+            void flushCloudSyncNow();
+            overlay.toast(t('toast.wallCreated'));
+          }
+        }
+        wallDrawStart = null;
+        blueprint.setWallPreview(null, null);
+        return;
+      }
     }
 
     // PR4.11 — Hover sobre itens do Taiga exibe o título completo em tooltip flutuante
@@ -2128,9 +2287,19 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     e.stopPropagation();
   });
 
-  // PR11 — barra deslizável de zoom: converte distância ↔ slider
+  // PR11 — barra deslizável de zoom: converte distância ↔ slider (funciona no prédio e na sala)
   overlay.onZoomSlider((distance: number) => {
+    if (buildingView.isVisible()) {
+      const bDist = 25 + ((distance - 70) / 530) * 260;
+      buildingView.setZoomDistance(bDist);
+      return;
+    }
     world.setCamera({ ...world.getCamera(), distance });
+  });
+  buildingView.onZoomChange((bDist) => {
+    if (!buildingView.isVisible()) return;
+    const mapped = 70 + ((bDist - 25) / 260) * 530;
+    overlay.setZoomSliderValue(mapped);
   });
   // Inicializa o slider com a distância do preset 1 (distance: 329)
   overlay.setZoomSliderValue(329);
@@ -2235,6 +2404,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setResizeHandle(null);
         overlay.setRotateHandle(null);
       }
+
+      // Atualiza animação da arquitetura procedural TRON (paredes, salas, links de energia)
+      blueprint.sync(world);
+      blueprint.tick(performance.now() * 0.001);
 
       // PR9 — pilha aberta em grade: painel de vidro no piso + botão ✕
       const aberta = world.getOpenGridPile();

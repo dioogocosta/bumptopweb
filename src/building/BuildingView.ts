@@ -5,7 +5,7 @@
  * Inclui dashboard com estatísticas, busca global e dots de match nos andares.
  */
 import * as THREE from 'three';
-import type { BoxType } from '@core/ports/index';
+import type { BoxType, SceneLink } from '@core/ports/index';
 import type { BoxEntityData } from '@core/model/types';
 import { t } from '@core/i18n/i18n';
 
@@ -114,6 +114,8 @@ export class BuildingView {
   private drag = { down: false, lx: 0, ly: 0 };
 
   private rawBoxes:        BoxEntityData[]  = [];
+  private rawLinks:        SceneLink[]      = [];
+  private linkPulses:      Array<{ curve: THREE.QuadraticBezierCurve3; orbs: THREE.Mesh[] }> = [];
   private floors: Array<{ id: string; mesh: THREE.Mesh; edges: THREE.LineSegments; sprite?: THREE.Sprite }> = [];
   private clickableObjects: THREE.Object3D[] = [];
   private selectedId:  string | null = null;
@@ -122,6 +124,7 @@ export class BuildingView {
   private itemClickCb:  ItemClickCallback   | null = null;
   private searchCb:     SearchQueryCallback | null = null;
   private favoriteCb:   FavoriteCallback    | null = null;
+  private zoomChangeCb: ((dist: number) => void) | null = null;
   /** PR4.16 — filtro ⭐ do HUD: só andares/projetos favoritados. */
   private favoriteFilterOn = false;
 
@@ -559,6 +562,36 @@ export class BuildingView {
 
     this.dashOverlay.appendChild(searchWrap);
 
+    // Botões rápidos de Zoom In / Out na tela do prédio (desktop + mobile)
+    const zoomControls = el('div', {
+      position: 'absolute', bottom: '20px', right: '16px',
+      display: 'flex', flexDirection: 'column', gap: '6px',
+      pointerEvents: 'auto',
+    });
+    const mkZoomBtn = (txt: string, title: string, delta: number) => {
+      const b = el('button', {
+        width: '38px', height: '38px', borderRadius: '10px',
+        background: 'rgba(10,15,22,0.88)',
+        border: '1px solid rgba(56,189,248,0.4)',
+        color: '#e2e8f0', fontSize: '18px', fontWeight: '700',
+        cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
+      }) as HTMLButtonElement;
+      b.type = 'button';
+      b.textContent = txt;
+      b.title = title;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.zoomBy(delta);
+      });
+      return b;
+    };
+    zoomControls.append(
+      mkZoomBtn('+', 'Zoom In', -18),
+      mkZoomBtn('−', 'Zoom Out', 18),
+    );
+    this.dashOverlay.appendChild(zoomControls);
+
     // ── Loading Overlay ──────────────────────────────────
     this.loadingOverlay = el('div', {
       position: 'absolute', inset: '0',
@@ -709,8 +742,38 @@ export class BuildingView {
 
     cvs.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.cam.dist = Math.max(30, Math.min(300, this.cam.dist + e.deltaY * 0.1));
+      this.setZoomDistance(this.cam.dist + e.deltaY * 0.12);
     }, { passive: false });
+
+    // Pinch-to-zoom para dispositivos touch no prédio
+    const touchPts = new Map<number, { x: number; y: number }>();
+    let lastPinchDist = 0;
+    cvs.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPts.size === 2) {
+        const [a, b] = [...touchPts.values()];
+        lastPinchDist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      }
+    });
+    cvs.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch' || !touchPts.has(e.pointerId)) return;
+      touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPts.size === 2) {
+        const [a, b] = [...touchPts.values()];
+        const d = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+        if (lastPinchDist > 0) {
+          this.setZoomDistance(this.cam.dist - (d - lastPinchDist) * 0.35);
+        }
+        lastPinchDist = d;
+      }
+    });
+    const clearTouchPt = (e: PointerEvent) => {
+      touchPts.delete(e.pointerId);
+      if (touchPts.size < 2) lastPinchDist = 0;
+    };
+    window.addEventListener('pointerup', clearTouchPt);
+    window.addEventListener('pointercancel', clearTouchPt);
 
     cvs.addEventListener('click', (e) => {
       if (hasDragged) return;
@@ -808,8 +871,15 @@ export class BuildingView {
     this.camera.lookAt(0, c.ty, 0);
     this.renderer.render(this.scene, this.camera);
 
-    // Atualiza posição dos dots de busca
+    // Atualiza posição dos dots de busca e pulsos de energia entre andares
     this._updateDots();
+    const nowSec = performance.now() * 0.001;
+    for (const lp of this.linkPulses) {
+      lp.orbs.forEach((orb, idx) => {
+        const u = (nowSec * 0.45 + idx / lp.orbs.length) % 1;
+        orb.position.copy(lp.curve.getPointAt(u));
+      });
+    }
   }
 
   // ── Dots de busca ─────────────────────────────────────────────────────
@@ -836,6 +906,28 @@ export class BuildingView {
   setBoxes(boxes: BoxEntityData[]): void {
     this.rawBoxes = [...boxes];
     this._rebuild();
+  }
+
+  setLinks(links: SceneLink[]): void {
+    this.rawLinks = [...links];
+    this._rebuild();
+  }
+
+  setZoomDistance(dist: number): void {
+    this.cam.dist = Math.max(25, Math.min(320, dist));
+    this.zoomChangeCb?.(this.cam.dist);
+  }
+
+  getZoomDistance(): number {
+    return this.cam.dist;
+  }
+
+  zoomBy(delta: number): void {
+    this.setZoomDistance(this.cam.dist + delta);
+  }
+
+  onZoomChange(cb: (dist: number) => void): void {
+    this.zoomChangeCb = cb;
   }
 
   /**
@@ -873,6 +965,8 @@ export class BuildingView {
 
     this.floors = [];
     this.clickableObjects = [];
+    this.linkPulses = [];
+    const floorCenterY = new Map<string, number>();
 
     const visible = this._visibleBoxes();
     // Placeholder "Caixa Comum" só quando NÃO há caixas de verdade. Com o
@@ -916,14 +1010,74 @@ export class BuildingView {
       this.group.add(mesh, edges);
       this.clickableObjects.push(mesh);
 
-      const sprite = this._createLabelSprite(i + 1, item.name, item.id, isSel);
+      const sprite = this._createLabelSprite(i + 1, item.name, item.id, isSel, item);
       sprite.position.set(-FLOOR_WIDTH / 2 - 3.5, mesh.position.y, 0);
       sprite.userData = { boxId: item.id, boxName: item.name, floorNum: i + 1 };
       this.group.add(sprite);
       this.clickableObjects.push(sprite);
 
+      // Mini-planta TRON dentro do andar (paredes + salas)
+      const hs = Math.max(20, item.halfSize || 130);
+      const sx = FLOOR_WIDTH / (hs * 2);
+      const sz = FLOOR_DEPTH / (hs * 2);
+      for (const w of item.walls ?? []) {
+        const x1 = w.x1 * sx;
+        const z1 = w.z1 * sz;
+        const x2 = w.x2 * sx;
+        const z2 = w.z2 * sz;
+        const pts = [
+          new THREE.Vector3(x1, mesh.position.y, z1),
+          new THREE.Vector3(x2, mesh.position.y, z2),
+        ];
+        const wg = new THREE.BufferGeometry().setFromPoints(pts);
+        const wm = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+        this.group.add(new THREE.Line(wg, wm));
+      }
+      for (const rm of item.rooms ?? []) {
+        const rg = new THREE.BoxGeometry(rm.w * sx, 0.6, rm.d * sz);
+        const rHex = rm.color ? Number.parseInt(rm.color.replace('#', ''), 16) || 0x38bdf8 : 0x38bdf8;
+        const rmMesh = new THREE.Mesh(
+          rg,
+          new THREE.MeshBasicMaterial({ color: rHex, transparent: true, opacity: 0.25 }),
+        );
+        rmMesh.position.set(rm.x * sx, mesh.position.y + 0.2, rm.z * sz);
+        this.group.add(rmMesh);
+      }
+
+      floorCenterY.set(item.id, mesh.position.y);
       this.floors.push({ id: item.id, mesh, edges, sprite });
       y += FLOOR_HEIGHT;
+    }
+
+    // Links visuais animados entre andares/negócios
+    for (const l of this.rawLinks) {
+      const fromBoxId =
+        l.fromType === 'box'
+          ? l.fromId
+          : items.find((b) => b.rooms?.some((r) => r.id === l.fromId))?.id;
+      const toBoxId =
+        l.toType === 'box'
+          ? l.toId
+          : items.find((b) => b.rooms?.some((r) => r.id === l.toId))?.id;
+      if (!fromBoxId || !toBoxId || fromBoxId === toBoxId) continue;
+      const yA = floorCenterY.get(fromBoxId);
+      const yB = floorCenterY.get(toBoxId);
+      if (yA === undefined || yB === undefined) continue;
+      const pA = new THREE.Vector3(FLOOR_WIDTH / 2 + 1.5, yA, 0);
+      const pB = new THREE.Vector3(FLOOR_WIDTH / 2 + 1.5, yB, 0);
+      const mid = new THREE.Vector3(FLOOR_WIDTH / 2 + 10, (yA + yB) / 2, 4);
+      const curve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
+      const tGeo = new THREE.TubeGeometry(curve, 18, 0.22, 6, false);
+      const tMat = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.7 });
+      this.group.add(new THREE.Mesh(tGeo, tMat));
+      const orbGeo = new THREE.SphereGeometry(0.55, 8, 8);
+      const orbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const orbs = [0, 0.5].map(() => {
+        const orb = new THREE.Mesh(orbGeo, orbMat);
+        this.group.add(orb);
+        return orb;
+      });
+      this.linkPulses.push({ curve, orbs });
     }
 
     const totalH = Math.max(1, items.length) * FLOOR_HEIGHT;
@@ -931,6 +1085,7 @@ export class BuildingView {
     this.cam.dist = Math.max(48, Math.min(160, totalH * 2.6 + 36));
     this.cam.theta = 2.35;
     this.cam.phi   = 1.15;
+    this.zoomChangeCb?.(this.cam.dist);
 
     // Atualiza painel direito
     this._updateFloorList();
@@ -938,7 +1093,7 @@ export class BuildingView {
 
   // ── Sprite de rótulo ──────────────────────────────────────────────────
 
-  private _createLabelSprite(floor: number, name: string, _id: string, isSel: boolean): THREE.Sprite {
+  private _createLabelSprite(floor: number, name: string, _id: string, isSel: boolean, box?: BoxEntityData): THREE.Sprite {
     const canvas = document.createElement('canvas');
     canvas.width = 512; canvas.height = 64;
     const ctx = canvas.getContext('2d')!;
@@ -955,7 +1110,9 @@ export class BuildingView {
     ctx.font = 'bold 20px sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const text = `F${floor} · ${name || `Caixa ${floor}`}`;
+    const bizTag = box?.businessStatus ? ` [${box.businessStatus.toUpperCase()}]` : '';
+    const clientTag = box?.clientName ? ` · ${box.clientName}` : '';
+    const text = `F${floor} · ${name || `Caixa ${floor}`}${clientTag}${bizTag}`;
     ctx.fillText(text.length > 38 ? text.slice(0, 36) + '…' : text, 18, 32);
 
     const tex = new THREE.CanvasTexture(canvas);
