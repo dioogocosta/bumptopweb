@@ -3224,10 +3224,10 @@ export class DomOverlay implements IOverlay {
           }
         });
       };
-      if (!spec.box.taigaProject && spec.taigaProjects && spec.taigaProjects.length > 0) {
+      if (spec.taigaProjects && spec.taigaProjects.length > 0) {
         const pLbl = document.createElement('label');
         pLbl.className = 'tron-pick-label';
-        pLbl.textContent = 'Projeto do Taiga para importar';
+        pLbl.textContent = 'Projeto do Taiga vinculado';
         projSel = document.createElement('select');
         projSel.className = 'tron-nick-input';
         for (const tp of spec.taigaProjects) {
@@ -3236,8 +3236,9 @@ export class DomOverlay implements IOverlay {
           o.textContent = tp.name;
           projSel.appendChild(o);
         }
-        const marcosOpt = spec.taigaProjects.find((p) => p.slug.includes('marcos'));
-        if (marcosOpt) projSel.value = marcosOpt.slug;
+        if (spec.box.taigaProject && spec.taigaProjects.some((p) => p.slug === spec.box.taigaProject)) {
+          projSel.value = spec.box.taigaProject;
+        }
         projSel.addEventListener('change', () => refreshSprints(projSel!.value));
         taigaBox.append(pLbl, projSel);
       }

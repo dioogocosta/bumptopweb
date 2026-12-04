@@ -211,7 +211,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       let slug = forcedSlug || box.taigaProject;
       if (!slug) {
         const my = pickMyProjects(await fetchTaigaProjects());
-        slug = my.find((p) => p.slug.includes('marcos'))?.slug || my[0]?.slug;
+        slug = my[0]?.slug;
       }
       if (!slug) {
         overlay.toast(t('toast.backlogNoSlug'));
@@ -1482,7 +1482,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       }
     } else if (a === 'loadTaigaBoard') {
       const box = world.getBox(world.getCurrentBoxId());
-      if (box) void loadTaigaBoardIntoBox(box.id, box.taigaProject);
+      if (box?.taigaProject) {
+        void loadTaigaBoardIntoBox(box.id, box.taigaProject);
+      } else if (box) {
+        // Sem projeto vinculado ainda: abre o modal para o usuário escolher qual projeto carregar
+        overlayRoot.dispatchEvent(new CustomEvent('contextaction', { detail: 'configProject' }));
+      }
     } else if (a === 'configProject') {
       const box = world.getBox(world.getCurrentBoxId());
       if (box) {
