@@ -572,39 +572,69 @@ export class World {
     }
 
     if (template === 'taiga') {
-      const stages = [
-        { name: 'Épicos', color: '#a855f7' },
-        { name: 'Backlog (HUs)', color: '#38bdf8' },
-        { name: 'Sprint Ativa', color: '#facc15' },
-        { name: 'Validação / QA', color: '#4ade80' },
-      ];
-      this.addBoxWall(boxId, 0, -hs, 0, hs, '#38bdf8');
+      // Planta procedural Taiga completa:
+      // Topo: Épicos (esq) | Backlog HUs (dir)
+      // Base: Taskboard da Sprint (HUs | Backlog | Em Execução | Impedimentos | Concluído)
       this.addBoxWall(boxId, -hs, 0, hs, 0, '#a855f7');
-      const createdRooms: RoomZone[] = [];
-      stages.forEach((st, idx) => {
-        const col = idx % 2;
-        const row = Math.floor(idx / 2);
-        const cx = (col === 0 ? -0.5 : 0.5) * hs;
-        const cz = (row === 0 ? -0.5 : 0.5) * hs;
-        const r = this.addBoxRoom(boxId, {
-          name: st.name,
-          kind: 'taiga-stage',
-          x: cx,
-          z: cz,
-          w: hs - 8,
-          d: hs - 8,
-          color: st.color,
-        });
-        if (r) createdRooms.push(r);
+      this.addBoxWall(boxId, 0, -hs, 0, 0, '#38bdf8');
+      const cols = [
+        { name: 'Sprint · HUs', color: '#60a5fa' },
+        { name: 'Sprint · Backlog', color: '#94a3b8' },
+        { name: 'Sprint · Em Execução', color: '#facc15' },
+        { name: 'Sprint · Impedimentos', color: '#f87171' },
+        { name: 'Sprint · Concluído', color: '#4ade80' },
+      ];
+      const colW = (hs * 2) / cols.length;
+      for (let i = 1; i < cols.length; i++) {
+        const wx = -hs + colW * i;
+        this.addBoxWall(boxId, wx, 0, wx, hs, '#38bdf8');
+      }
+      const rEpics = this.addBoxRoom(boxId, {
+        name: 'Épicos',
+        kind: 'taiga-epics',
+        x: -hs * 0.5,
+        z: -hs * 0.5,
+        w: hs - 8,
+        d: hs - 8,
+        color: '#a855f7',
       });
-      for (let i = 0; i < createdRooms.length - 1; i++) {
+      const rBacklog = this.addBoxRoom(boxId, {
+        name: 'Backlog (HUs)',
+        kind: 'taiga-backlog',
+        x: hs * 0.5,
+        z: -hs * 0.5,
+        w: hs - 8,
+        d: hs - 8,
+        color: '#38bdf8',
+      });
+      const sprintRooms: RoomZone[] = [];
+      cols.forEach((c, idx) => {
+        const cx = -hs + colW * (idx + 0.5);
+        const r = this.addBoxRoom(boxId, {
+          name: c.name,
+          kind: 'taiga-sprint-col',
+          x: cx,
+          z: hs * 0.5,
+          w: colW - 5,
+          d: hs - 8,
+          color: c.color,
+        });
+        if (r) sprintRooms.push(r);
+      });
+      if (rEpics && rBacklog) {
+        this.addLink({ fromType: 'room', fromId: rEpics.id, toType: 'room', toId: rBacklog.id, label: 'Épicos', color: '#a855f7' });
+      }
+      if (rBacklog && sprintRooms[0]) {
+        this.addLink({ fromType: 'room', fromId: rBacklog.id, toType: 'room', toId: sprintRooms[0].id, label: 'Sprint', color: '#38bdf8' });
+      }
+      for (let i = 0; i < sprintRooms.length - 1; i++) {
         this.addLink({
           fromType: 'room',
-          fromId: createdRooms[i]!.id,
+          fromId: sprintRooms[i]!.id,
           toType: 'room',
-          toId: createdRooms[i + 1]!.id,
-          label: 'Sprint',
-          color: '#38bdf8',
+          toId: sprintRooms[i + 1]!.id,
+          label: 'Fluxo',
+          color: cols[i + 1]!.color,
         });
       }
       this.dirty = true;

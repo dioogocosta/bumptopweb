@@ -400,3 +400,80 @@ export async function fetchTaigaStories(slug: string): Promise<TaigaStory[]> {
     isClosed: !!s.status_extra_info?.is_closed,
   }));
 }
+
+export async function fetchTaigaEpics(
+  projectId: number,
+): Promise<Array<{ id: number; ref: number; subject: string; statusName: string; statusColor: string }>> {
+  const list = await getJson<
+    Array<{
+      id: number;
+      ref: number;
+      subject: string;
+      color?: string;
+      status_extra_info?: { name?: string; color?: string };
+    }>
+  >(`/epics?project=${projectId}&limit=100`);
+  if (!Array.isArray(list)) return [];
+  return list.map((e) => ({
+    id: e.id,
+    ref: e.ref ?? 0,
+    subject: e.subject || `#${e.ref}`,
+    statusName: e.status_extra_info?.name || 'Novo',
+    statusColor: e.color || e.status_extra_info?.color || '#a855f7',
+  }));
+}
+
+export async function fetchTaigaBacklogStories(projectId: number): Promise<TaigaStory[]> {
+  const us = await getJson<
+    Array<{
+      id: number;
+      ref: number;
+      subject: string;
+      status_extra_info?: { name?: string; color?: string; is_closed?: boolean };
+    }>
+  >(`/userstories?project=${projectId}&milestone__isnull=true&limit=100`);
+  if (!Array.isArray(us)) return [];
+  return us.map((s) => ({
+    id: s.id,
+    ref: s.ref ?? 0,
+    subject: s.subject || `#${s.ref}`,
+    statusName: s.status_extra_info?.name || 'Backlog',
+    statusColor: s.status_extra_info?.color || '#38bdf8',
+    isClosed: !!s.status_extra_info?.is_closed,
+  }));
+}
+
+export interface TaigaSprintTask {
+  id: number;
+  ref: number;
+  subject: string;
+  userStoryId: number | null;
+  statusName: string;
+  statusColor: string;
+  isClosed: boolean;
+  isBlocked: boolean;
+}
+
+export async function fetchTaigaSprintTasks(milestoneId: number): Promise<TaigaSprintTask[]> {
+  const list = await getJson<
+    Array<{
+      id: number;
+      ref: number;
+      subject: string;
+      user_story?: number | null;
+      is_blocked?: boolean;
+      status_extra_info?: { name?: string; color?: string; is_closed?: boolean };
+    }>
+  >(`/tasks?milestone=${milestoneId}&limit=200`);
+  if (!Array.isArray(list)) return [];
+  return list.map((tk) => ({
+    id: tk.id,
+    ref: tk.ref ?? 0,
+    subject: tk.subject || `#${tk.ref}`,
+    userStoryId: typeof tk.user_story === 'number' ? tk.user_story : null,
+    statusName: tk.status_extra_info?.name || 'Backlog',
+    statusColor: tk.status_extra_info?.color || '#38bdf8',
+    isClosed: !!tk.status_extra_info?.is_closed,
+    isBlocked: !!tk.is_blocked,
+  }));
+}

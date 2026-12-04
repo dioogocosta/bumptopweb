@@ -1,8 +1,8 @@
-/**
- * Composition root — fio todos os adapters nos ports do core.
+﻿/**
+ * Composition root â€” fio todos os adapters nos ports do core.
  *
- * É o ÚNICO lugar que conhece implementações concretas (Rapier, three, SQLite,
- * Pointer, DOM). O `core` continua puro. Em Tauri/Electron, troca-se só aqui.
+ * Ã‰ o ÃšNICO lugar que conhece implementaÃ§Ãµes concretas (Rapier, three, SQLite,
+ * Pointer, DOM). O `core` continua puro. Em Tauri/Electron, troca-se sÃ³ aqui.
  */
 import { World } from '@core/world';
 import type { Vec3, BoxEntityData } from '@core/model/types';
@@ -22,6 +22,9 @@ import {
   fetchSprintStories,
   fetchTaigaSprints,
   fetchTaigaProjects,
+  fetchTaigaEpics,
+  fetchTaigaBacklogStories,
+  fetchTaigaSprintTasks,
   pickMyProjects,
   resolveProjectId,
   initTaigaTokenFromUrl,
@@ -51,16 +54,16 @@ export interface AppContext {
   files: FileService;
   renderer: ThreeRenderer;
   overlay: DomOverlay;
-  /** PR27 — auth/nuvem (Cloudflare D1 via Pages Functions same-origin). */
+  /** PR27 â€” auth/nuvem (Cloudflare D1 via Pages Functions same-origin). */
   auth: CloudflareAuth;
   dispose(): void;
 }
 
-/** Projeção screen → ponto no plano do piso (y=0), p/ picking e arraste. */
+/** ProjeÃ§Ã£o screen â†’ ponto no plano do piso (y=0), p/ picking e arraste. */
 function makeFloorResolver(renderer: ThreeRenderer): (s: { x: number; y: number }) => Vec3 {
   return (s) => {
     const { origin, direction } = renderer.screenToRay(s);
-    // Interseção com o plano y = 0
+    // InterseÃ§Ã£o com o plano y = 0
     if (Math.abs(direction.y) < 1e-6) return { x: origin.x, y: 0, z: origin.z };
     const t = -origin.y / direction.y;
     if (t < 0) return { x: origin.x, y: 0, z: origin.z };
@@ -82,7 +85,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   const repo = new SqliteRepo();
   await repo.init();
 
-  // Idioma (i18n): setting persistido → detecção do navegador → pt-BR
+  // Idioma (i18n): setting persistido â†’ detecÃ§Ã£o do navegador â†’ pt-BR
   const storedLang = await repo.getSetting<string>('lang', '');
   let lang = storedLang;
   if (!isLang(lang)) {
@@ -95,7 +98,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   setLang(lang);
   document.documentElement.lang = lang;
 
-  // Textos da UI estática (index.html) no idioma ativo
+  // Textos da UI estÃ¡tica (index.html) no idioma ativo
   const pwaLabel = document.querySelector('#pwa-toast span');
   if (pwaLabel) pwaLabel.textContent = t('pwa.update');
   const pwaRefresh = document.getElementById('pwa-refresh');
@@ -107,8 +110,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
 
   const world = new World({ physics, renderer, overlay });
   await world.init();
-  // PR9/PR12 — a nota é DESENHADA no papel (textura na face de cima): o
-  // provider recebe o meta inteiro (título/cor/lembrete/desenho) e pode
+  // PR9/PR12 â€” a nota Ã© DESENHADA no papel (textura na face de cima): o
+  // provider recebe o meta inteiro (tÃ­tulo/cor/lembrete/desenho) e pode
   // devolver Promise (o desenho carrega async).
   world.setNoteTextureProvider((meta) =>
     makeNoteTexture({
@@ -120,7 +123,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }),
   );
 
-  // PR4.11 — card do Taiga: face superior desenhada com quebra de linha do título completo
+  // PR4.11 â€” card do Taiga: face superior desenhada com quebra de linha do tÃ­tulo completo
   world.setTaigaTextureProvider((meta, showTitle) =>
     makeTaigaCardTexture({
       ref: (meta.taigaRef as number) ?? 0,
@@ -131,7 +134,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }),
   );
 
-  // PR4.11 fix — re-sync automático de cards Taiga "velhos" (snapshot pré-PR4.11)
+  // PR4.11 fix â€” re-sync automÃ¡tico de cards Taiga "velhos" (snapshot prÃ©-PR4.11)
   world.setTaigaSyncProvider(async (boxId, type) => {
     const box = world.getBox(boxId);
     if (!box || !box.taigaProject) return;
@@ -152,17 +155,17 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         world.syncSprintStories(boxId, stories, milestoneId);
       }
     } catch {
-      // Silencioso: o usuário pode clicar no andar novamente p/ forçar sync
+      // Silencioso: o usuÃ¡rio pode clicar no andar novamente p/ forÃ§ar sync
     }
   });
 
-  // Tema persistido (settings) — aplica no renderer
+  // Tema persistido (settings) â€” aplica no renderer
   const themeIdx = await repo.getSetting<number>('themeIndex', 0);
   const activeTheme = THEMES[themeIdx % THEMES.length];
   world.setTheme(activeTheme);
   overlay.setThemeActive(activeTheme.name);
 
-  // Nomes dos arquivos (rótulos) — preferência persistida no menu do chão
+  // Nomes dos arquivos (rÃ³tulos) â€” preferÃªncia persistida no menu do chÃ£o
   const showNames = await repo.getSetting<boolean>('showNames', true);
   world.setShowNames(showNames);
 
@@ -171,14 +174,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   await fs.requestDirectory().catch(() => false);
   const files = new FileService(world, fs, repo);
 
-  // PR27 — auth (Cloudflare D1 via Pages Functions same-origin `/api/*`).
-  // Sem a API (D1 não configurado/offline), tudo degrada: o app segue 100%
+  // PR27 â€” auth (Cloudflare D1 via Pages Functions same-origin `/api/*`).
+  // Sem a API (D1 nÃ£o configurado/offline), tudo degrada: o app segue 100%
   // funcional em modo local (OPFS), como sempre.
   const auth = new CloudflareAuth();
 
-  // PR4.5 — Backlog (Taiga): sincroniza uma caixa backlog com as user
-  // stories PÚBLICAS do projeto configurado (só leitura; erro vira toast).
-  // Chamada ao entrar na caixa (prédio/painel) e ao criá-la.
+  // PR4.5 â€” Backlog (Taiga): sincroniza uma caixa backlog com as user
+  // stories PÃšBLICAS do projeto configurado (sÃ³ leitura; erro vira toast).
+  // Chamada ao entrar na caixa (prÃ©dio/painel) e ao criÃ¡-la.
   async function syncBacklog(boxId: string): Promise<void> {
     const box = world.getBox(boxId);
     if (!box || box.type !== 'backlog') return;
@@ -197,7 +200,206 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
   }
 
-  // PR4.6/PR4.15 — Sprint (Taiga): sincroniza uma caixa sprint com a sprint ativa ou selecionada.
+  async function loadTaigaBoardIntoBox(boxId: string, forcedSlug?: string): Promise<void> {
+    if (!getTaigaToken()) {
+      overlay.toast(t('toast.taigaNeedAuth'));
+      return;
+    }
+    const box = world.getBox(boxId);
+    if (!box) return;
+    try {
+      let slug = forcedSlug || box.taigaProject;
+      if (!slug) {
+        const my = pickMyProjects(await fetchTaigaProjects());
+        slug = my[0]?.slug;
+      }
+      if (!slug) {
+        overlay.toast(t('toast.backlogNoSlug'));
+        return;
+      }
+      box.taigaProject = slug;
+      if (!box.rooms || box.rooms.length < 7 || box.category !== 'taiga') {
+        world.applyBoxTemplate(boxId, 'taiga');
+      }
+      const updatedBox = world.getBox(boxId)!;
+      const rooms = updatedBox.rooms ?? [];
+      const projectId = await resolveProjectId(slug);
+      const [epics, backlogStories, sprints] = await Promise.all([
+        fetchTaigaEpics(projectId),
+        fetchTaigaBacklogStories(projectId),
+        fetchTaigaSprints(projectId),
+      ]);
+      const activeSprint =
+        sprints.find((s) => s.id === updatedBox.taigaSprintId) ??
+        sprints.find((s) => !s.closed) ??
+        sprints[0];
+      const [sprintStories, sprintTasks] = activeSprint
+        ? await Promise.all([
+            fetchSprintStories(activeSprint.id),
+            fetchTaigaSprintTasks(activeSprint.id),
+          ])
+        : [[], []];
+
+      const existingObjs = world.listObjects().filter((o) => o.meta?.boxId === boxId);
+      const byKey = new Map<string, string>();
+      for (const o of existingObjs) {
+        const k = o.meta?.taigaBoardKey as string | undefined;
+        if (k) byKey.set(k, o.id);
+      }
+
+      const placeCard = (
+        roomName: string,
+        key: string,
+        title: string,
+        body: string,
+        bg: string,
+        idx: number,
+        total: number,
+      ): string => {
+        const rm = rooms.find((r) => r.name === roomName) ?? rooms[0];
+        const cols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(Math.max(1, total)))));
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const rows = Math.max(1, Math.ceil(total / cols));
+        const cellW = rm ? (rm.w - 14) / cols : 24;
+        const cellD = rm ? (rm.d - 16) / rows : 24;
+        const lx = rm ? rm.x - (rm.w - 14) / 2 + cellW * (col + 0.5) : 0;
+        const lz = rm ? rm.z - (rm.d - 16) / 2 + cellD * (row + 0.5) : 0;
+        const wx = updatedBox.pos.x + lx;
+        const wz = updatedBox.pos.z + lz;
+
+        const existingId = byKey.get(key);
+        if (existingId && world.getObject(existingId)) {
+          world.setNoteText(existingId, body);
+          world.setNoteMeta(existingId, { noteTitle: title, noteBg: bg });
+          const exObj = world.getObject(existingId);
+          if (exObj) {
+            exObj.meta.taigaBoardKey = key;
+            exObj.meta.taigaProject = slug;
+          }
+          world.renameObject(existingId, title);
+          return existingId;
+        }
+        const id = world.addStickyNote({ x: wx, y: 1.2, z: wz }, body);
+        world.setNoteMeta(id, { noteTitle: title, noteBg: bg });
+        const newObj = world.getObject(id);
+        if (newObj) {
+          newObj.meta.taigaBoardKey = key;
+          newObj.meta.taigaProject = slug;
+        }
+        world.renameObject(id, title);
+        byKey.set(key, id);
+        return id;
+      };
+
+      epics.forEach((ep, i) => {
+        placeCard(
+          'Ã‰picos',
+          `epic:${ep.id}`,
+          `#${ep.ref} Ã‰PICO`,
+          `${ep.subject}\nStatus: ${ep.statusName}`,
+          '#e9d5ff',
+          i,
+          epics.length,
+        );
+      });
+
+      backlogStories.forEach((us, i) => {
+        placeCard(
+          'Backlog (HUs)',
+          `backlog-us:${us.id}`,
+          `#${us.ref} HU`,
+          `${us.subject}\nStatus: ${us.statusName}`,
+          '#bae6fd',
+          i,
+          backlogStories.length,
+        );
+      });
+
+      const huObjById = new Map<number, string>();
+      sprintStories.forEach((us, i) => {
+        const oid = placeCard(
+          'Sprint Â· HUs',
+          `sprint-us:${us.id}`,
+          `#${us.ref} HU`,
+          `${us.subject}\nSprint: ${activeSprint?.name ?? ''}\nStatus: ${us.statusName}`,
+          '#dbeafe',
+          i,
+          sprintStories.length,
+        );
+        huObjById.set(us.id, oid);
+      });
+
+      const classifyTaskCol = (tk: (typeof sprintTasks)[number]) => {
+        const st = tk.statusName.toLowerCase();
+        if (tk.isBlocked || st.includes('imped') || st.includes('block')) {
+          return { room: 'Sprint Â· Impedimentos', bg: '#fecaca', color: '#f87171' };
+        }
+        if (tk.isClosed || st.includes('concl') || st.includes('done') || st.includes('closed') || st.includes('fech')) {
+          return { room: 'Sprint Â· ConcluÃ­do', bg: '#bbf7d0', color: '#4ade80' };
+        }
+        if (st.includes('exec') || st.includes('andamento') || st.includes('progress') || st.includes('atend') || st.includes('doing')) {
+          return { room: 'Sprint Â· Em ExecuÃ§Ã£o', bg: '#fef08a', color: '#facc15' };
+        }
+        return { room: 'Sprint Â· Backlog', bg: '#e2e8f0', color: '#94a3b8' };
+      };
+
+      const colCounts = new Map<string, number>();
+      const colTotals = new Map<string, number>();
+      for (const tk of sprintTasks) {
+        const c = classifyTaskCol(tk);
+        colTotals.set(c.room, (colTotals.get(c.room) ?? 0) + 1);
+      }
+      const existingLinks = world.listLinks();
+      for (const tk of sprintTasks) {
+        const c = classifyTaskCol(tk);
+        const idx = colCounts.get(c.room) ?? 0;
+        colCounts.set(c.room, idx + 1);
+        const total = colTotals.get(c.room) ?? 1;
+        const parentHu = sprintStories.find((s) => s.id === tk.userStoryId);
+        const taskObjId = placeCard(
+          c.room,
+          `task:${tk.id}`,
+          `#${tk.ref}${parentHu ? ` (HU#${parentHu.ref})` : ''}`,
+          `${tk.subject}\nStatus: ${tk.statusName}${tk.isBlocked ? ' [IMPEDIMENTO]' : ''}`,
+          c.bg,
+          idx,
+          total,
+        );
+        if (tk.userStoryId !== null) {
+          const huObjId = huObjById.get(tk.userStoryId);
+          if (
+            huObjId &&
+            !existingLinks.some((l) => l.fromId === huObjId && l.toId === taskObjId)
+          ) {
+            world.addLink({
+              fromType: 'object',
+              fromId: huObjId,
+              toType: 'object',
+              toId: taskObjId,
+              label: `#${tk.ref}`,
+              color: c.color,
+            });
+          }
+        }
+      }
+
+      blueprint.sync(world);
+      refreshBoxes();
+      void flushCloudSyncNow();
+      overlay.toast(
+        t('toast.taigaBoardLoaded', {
+          epics: epics.length,
+          stories: backlogStories.length + sprintStories.length,
+          tasks: sprintTasks.length,
+        }),
+      );
+    } catch (err) {
+      overlay.toast(err instanceof TaigaError ? t(err.message) : t('ui.taiga.httpError'));
+    }
+  }
+
+  // PR4.6/PR4.15 â€” Sprint (Taiga): sincroniza uma caixa sprint com a sprint ativa ou selecionada.
   async function syncSprint(boxId: string, forcedSprintId?: number, forcedSprintName?: string): Promise<void> {
     const box = world.getBox(boxId);
     if (!box || (box.type !== 'sprint' && box.type !== 'kanban')) {
@@ -234,7 +436,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
   }
 
-  // PR4.15 — Abre o seletor modal de Sprints do projeto vinculado à caixa
+  // PR4.15 â€” Abre o seletor modal de Sprints do projeto vinculado Ã  caixa
   async function openSprintSelector(boxId: string): Promise<void> {
     const box = world.getBox(boxId);
     if (!box || !box.taigaProject) {
@@ -268,33 +470,33 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
   }
 
-  // PR4.4 — Building View: prédio 3D com andares = caixas (primeira tela ao carregar)
+  // PR4.4 â€” Building View: prÃ©dio 3D com andares = caixas (primeira tela ao carregar)
   const buildingHost = document.body || sceneRoot;
   const buildingView = new BuildingView();
   buildingView.mount(buildingHost);
   buildingView.setBoxes(world.listBoxes());
   buildingView.selectFloor(world.getCurrentBoxId());
 
-  // A primeira tela a ser renderizada é sempre o prédio 3D
+  // A primeira tela a ser renderizada Ã© sempre o prÃ©dio 3D
   const skipBuilding =
     typeof window !== 'undefined' &&
     window.location.search.includes('nobuilding=1');
 
-  // ── Dashboard: stats, busca global e dots de match ───────────────────────
-  // PR4.16 — persistência TRAVADA enquanto o muro de login está de pé: sem
+  // â”€â”€ Dashboard: stats, busca global e dots de match â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // PR4.16 â€” persistÃªncia TRAVADA enquanto o muro de login estÃ¡ de pÃ©: sem
   // isso o flush de 2 s (e o PUT da nuvem) gravaria o mundo ZERADO por cima
-  // da cena do usuário — logout nunca pode apagar dado salvo.
+  // da cena do usuÃ¡rio â€” logout nunca pode apagar dado salvo.
   let persistLocked = false;
-  /** Timer do PUT pendente na nuvem (declarado cedo p/ o muro cancelá-lo). */
+  /** Timer do PUT pendente na nuvem (declarado cedo p/ o muro cancelÃ¡-lo). */
   let cloudSyncTimer = 0;
 
-  // PR4.16 — duas visões do mesmo app: prédio 1 = PESSOAL (caixas locais,
-  // dados gravados na conta) e prédio 2 = TRABALHO (projetos do Taiga).
-  // O snapshot guarda as DUAS; a visão ativa decide o que a UI mostra.
+  // PR4.16 â€” duas visÃµes do mesmo app: prÃ©dio 1 = PESSOAL (caixas locais,
+  // dados gravados na conta) e prÃ©dio 2 = TRABALHO (projetos do Taiga).
+  // O snapshot guarda as DUAS; a visÃ£o ativa decide o que a UI mostra.
   let viewMode: 'personal' | 'work' = 'personal';
   /** Slugs dos projetos do Taiga dos quais sou membro (null = sem Taiga). */
   let mySlugs: Set<string> | null = null;
-  /** Caixas da visão ativa — o que lista, pilha 3D, busca e resumo mostram. */
+  /** Caixas da visÃ£o ativa â€” o que lista, pilha 3D, busca e resumo mostram. */
   let viewBoxes: BoxEntityData[] = [];
 
   const updateBuildingStats = () => {
@@ -314,8 +516,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   };
 
   /**
-   * PR4.16 — recalcula as caixas visíveis (isolamento Taiga × visão ativa)
-   * e sincroniza lista, pilha 3D, resumo e botão 🏠/🏢 do HUD.
+   * PR4.16 â€” recalcula as caixas visÃ­veis (isolamento Taiga Ã— visÃ£o ativa)
+   * e sincroniza lista, pilha 3D, resumo e botÃ£o ðŸ /ðŸ¢ do HUD.
    */
   const refreshBoxes = (): void => {
     const base = world
@@ -325,15 +527,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       viewMode === 'work'
         ? base.filter((b) => !!b.taigaProject)
         : base.filter((b) => !b.taigaProject);
-    // Prédio 2 sem nenhuma caixa (Taiga desconectado/sem projetos) → volta
-    // pro prédio 1 em vez de mostrar uma visão vazia sem explicação.
+    // PrÃ©dio 2 sem nenhuma caixa (Taiga desconectado/sem projetos) â†’ volta
+    // pro prÃ©dio 1 em vez de mostrar uma visÃ£o vazia sem explicaÃ§Ã£o.
     if (viewMode === 'work' && vis.length === 0) {
       viewMode = 'personal';
       vis = base.filter((b) => !b.taigaProject);
     }
     viewBoxes = vis;
-    // Caixa ativa fora da visão atual? Pula para a primeira da visão —
-    // senão a pessoa ficaria "dentro" de um prédio que não está na lista.
+    // Caixa ativa fora da visÃ£o atual? Pula para a primeira da visÃ£o â€”
+    // senÃ£o a pessoa ficaria "dentro" de um prÃ©dio que nÃ£o estÃ¡ na lista.
     if (vis.length > 0 && !vis.some((b) => b.id === world.getCurrentBoxId())) {
       world.setCurrentBox(vis[0]!.id);
     }
@@ -345,7 +547,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   };
   updateBuildingStats();
 
-  // PR4.12 — Abre o modal de perfil de usuário unificado
+  // PR4.12 â€” Abre o modal de perfil de usuÃ¡rio unificado
   async function openUserProfileModal(): Promise<void> {
     const customAvatar = await repo.getSetting<string | null>('userAvatar', null);
     const me = await fetchTaigaMe().catch(() => null);
@@ -362,7 +564,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       onChangePhoto: (dataUrl) => {
         void repo.setSetting('userAvatar', dataUrl);
         buildingView.setUserProfile({
-          name: me?.fullName || me?.username || 'Usuário',
+          name: me?.fullName || me?.username || 'UsuÃ¡rio',
           email: me?.email,
           photo: dataUrl,
           isAuth: true,
@@ -392,7 +594,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           const newMe = await fetchTaigaMe();
           if (newMe) {
             overlay.toast(`${t('ui.taiga.authSuccess')} (${newMe.fullName})`);
-            forceWall = false; // conexão Taiga = sessão → muro pode descer
+            forceWall = false; // conexÃ£o Taiga = sessÃ£o â†’ muro pode descer
             void initUserBuilding();
             return { ok: true };
           } else {
@@ -405,13 +607,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           return { ok: false, error: msg };
         }
       },
-      // PR4.12 fix — login/cadastro com conta do app (cloudflareAuth)
+      // PR4.12 fix â€” login/cadastro com conta do app (cloudflareAuth)
       onAppAuth: async (email, password) => {
         try {
           const res = await auth.signIn(email, password);
           if (res.ok) {
             overlay.toast(t('toast.authWelcome', { email: auth.current()!.email }));
-            forceWall = false; // login explícito → muro pode descer
+            forceWall = false; // login explÃ­cito â†’ muro pode descer
             void initUserBuilding();
             return { ok: true };
           }
@@ -469,24 +671,24 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     });
   }
 
-  // PR4.12 — Carrega o Prédio 3D do Usuário com tela de loading e sincronização automática
-  // PR4.14 — Muro de login: sem sessão confirmada NADA é carregado (nem cena,
-  // nem caixas, nem o demo) — e o modal de login/cadastro abre na cara.
+  // PR4.12 â€” Carrega o PrÃ©dio 3D do UsuÃ¡rio com tela de loading e sincronizaÃ§Ã£o automÃ¡tica
+  // PR4.14 â€” Muro de login: sem sessÃ£o confirmada NADA Ã© carregado (nem cena,
+  // nem caixas, nem o demo) â€” e o modal de login/cadastro abre na cara.
   let loginWalled = false;
   /**
-   * PR4.16 — muro FORÇADO: alguém saiu do sistema e o backend não deu para
-   * confirmar a sessão (API fora / cookie ainda valendo). Sem este flag o
-   * fail-open do PR4.14 religaria a cena — e o pedido é claro: depois de
-   * sair, só pode sobrar a tela de login.
+   * PR4.16 â€” muro FORÃ‡ADO: alguÃ©m saiu do sistema e o backend nÃ£o deu para
+   * confirmar a sessÃ£o (API fora / cookie ainda valendo). Sem este flag o
+   * fail-open do PR4.14 religaria a cena â€” e o pedido Ã© claro: depois de
+   * sair, sÃ³ pode sobrar a tela de login.
    */
   let forceWall = false;
 
   /**
-   * PR4.16 — muro de login REAL: nada do prédio/caixas fica visível nem
-   * clicável (véu cobre cena e HUD, só o modal de login fica por cima) e o
-   * mundo em memória é zerado. O que está SALVO não é tocado: a persistência
-   * fica travada até o próximo login, para o flush de 2 s nunca gravar o
-   * mundo limpo por cima da cena do usuário.
+   * PR4.16 â€” muro de login REAL: nada do prÃ©dio/caixas fica visÃ­vel nem
+   * clicÃ¡vel (vÃ©u cobre cena e HUD, sÃ³ o modal de login fica por cima) e o
+   * mundo em memÃ³ria Ã© zerado. O que estÃ¡ SALVO nÃ£o Ã© tocado: a persistÃªncia
+   * fica travada atÃ© o prÃ³ximo login, para o flush de 2 s nunca gravar o
+   * mundo limpo por cima da cena do usuÃ¡rio.
    */
   const raiseLoginWall = (): void => {
     loginWalled = true;
@@ -496,14 +698,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       cloudSyncTimer = 0;
     }
 
-    // Mundo em memória zerado: nenhuma caixa nem objeto para ver/clicar
+    // Mundo em memÃ³ria zerado: nenhuma caixa nem objeto para ver/clicar
     for (const o of world.listObjects()) world.removeObject(o.id);
     for (const b of world.listBoxes()) {
-      if (b.id === 'box-default') continue; // sala raiz não é removível
+      if (b.id === 'box-default') continue; // sala raiz nÃ£o Ã© removÃ­vel
       world.removeBoxEntity(b.id);
     }
 
-    // Prédio, painéis da cena e demais flutuantes fechados
+    // PrÃ©dio, painÃ©is da cena e demais flutuantes fechados
     buildingView.hide();
     buildingView.closePanels();
     buildingView.hideLoading();
@@ -517,12 +719,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     overlay.setViewSwitchVisible(false);
     overlay.setAuthState(null);
 
-    // Véu + tela de login na cara (abas Conta do BumpTop × Taiga FNDE)
+    // VÃ©u + tela de login na cara (abas Conta do BumpTop Ã— Taiga FNDE)
     overlay.setAuthWall(true);
     void openUserProfileModal();
   };
 
-  /** PR4.16 — sair do sistema: muro na hora e só depois confirma com o backend. */
+  /** PR4.16 â€” sair do sistema: muro na hora e sÃ³ depois confirma com o backend. */
   const signOutReal = (): void => {
     setTaigaToken(null);
     forceWall = true;
@@ -531,18 +733,18 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     void auth
       .signOut()
       .catch(() => {})
-      .then(() => initUserBuilding()); // sessão confirmada ou não, o muro fica
+      .then(() => initUserBuilding()); // sessÃ£o confirmada ou nÃ£o, o muro fica
   };
 
   async function initUserBuilding(): Promise<void> {
-    // Com ?nobuilding=1 o prédio fica invisível (container opacity 0), mas o
-    // loadingOverlay é filho dele com pointer-events:auto → bloqueava a cena
-    // inteira nos ~1.5s iniciais (cliques do menu de contexto "não abriam").
+    // Com ?nobuilding=1 o prÃ©dio fica invisÃ­vel (container opacity 0), mas o
+    // loadingOverlay Ã© filho dele com pointer-events:auto â†’ bloqueava a cena
+    // inteira nos ~1.5s iniciais (cliques do menu de contexto "nÃ£o abriam").
     if (!skipBuilding) {
       buildingView.showLoading(t('ui.building.loading'), t('ui.building.loadingSub'));
     }
 
-    // 1) Sessões ANTES de qualquer carga de cena (é o que decide o muro)
+    // 1) SessÃµes ANTES de qualquer carga de cena (Ã© o que decide o muro)
     initTaigaTokenFromUrl();
     const token = getTaigaToken();
     let me: TaigaUser | null = null;
@@ -554,17 +756,17 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     const appSession = auth.current() ?? (await auth.getSession().catch(() => null));
 
     // Visitante CONFIRMADO = sem Taiga, sem conta e o backend de auth respondeu
-    // dizendo "não autenticado". Sem backend (dev/preview sem /api, rede fora)
-    // a sessão fica indeterminada → fail-open, segue o modo demo normal.
-    // `forceWall` cobre o caso de saída do sistema com a API fora: aí o muro
-    // não depende da confirmação do backend.
+    // dizendo "nÃ£o autenticado". Sem backend (dev/preview sem /api, rede fora)
+    // a sessÃ£o fica indeterminada â†’ fail-open, segue o modo demo normal.
+    // `forceWall` cobre o caso de saÃ­da do sistema com a API fora: aÃ­ o muro
+    // nÃ£o depende da confirmaÃ§Ã£o do backend.
     if (forceWall || (!me && !appSession && auth.isSessionKnown())) {
       raiseLoginWall();
-      return; // sem snapshot, sem seedDemoScene, sem caixas: visitante vê zero
+      return; // sem snapshot, sem seedDemoScene, sem caixas: visitante vÃª zero
     }
 
-    // 2) Carrega cena persistida (só autenticados chegam aqui)
-    //    Quando há conta do app logada, a nuvem tem prioridade sobre o cache local/demo.
+    // 2) Carrega cena persistida (sÃ³ autenticados chegam aqui)
+    //    Quando hÃ¡ conta do app logada, a nuvem tem prioridade sobre o cache local/demo.
     let loadedFromCloud = false;
     if (appSession) {
       try {
@@ -593,14 +795,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         seedDemoScene(world);
       }
     }
-    // Muro abaixo e persistência religada: a partir daqui a cena pode ser salva
+    // Muro abaixo e persistÃªncia religada: a partir daqui a cena pode ser salva
     persistLocked = false;
 
     // 3) Avatar customizado salvo
     const customAvatar = await repo.getSetting<string | null>('userAvatar', null);
 
-    // 4) Projetos do Taiga (isolamento: só os de MEMBRO — o /projects também
-    //    devolve os públicos do servidor, que não são "do usuário")
+    // 4) Projetos do Taiga (isolamento: sÃ³ os de MEMBRO â€” o /projects tambÃ©m
+    //    devolve os pÃºblicos do servidor, que nÃ£o sÃ£o "do usuÃ¡rio")
     mySlugs = null;
     if (me) {
       const photo = customAvatar || me.photo || null;
@@ -627,7 +829,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
             }
           }
 
-          // Se tem o projeto principal Marcos Prescricionais, garante também caixa de Sprint
+          // Se tem o projeto principal Marcos Prescricionais, garante tambÃ©m caixa de Sprint
           const marcos = projects.find((p) => p.slug.includes('marcos'));
           if (marcos) {
             const hasSprint = world.listBoxes().some(
@@ -641,11 +843,11 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
             }
           }
 
-          // Limpeza: caixa de projeto visível no servidor mas do qual NÃO sou
-          // membro (sincronizações antigas) sai de cena — com os cards dentro.
+          // Limpeza: caixa de projeto visÃ­vel no servidor mas do qual NÃƒO sou
+          // membro (sincronizaÃ§Ãµes antigas) sai de cena â€” com os cards dentro.
           const visibleSlugs = new Set(allProjects.map((p) => p.slug));
           for (const b of world.listBoxes()) {
-            if (!b.taigaProject) continue; // caixas locais/notes são do usuário
+            if (!b.taigaProject) continue; // caixas locais/notes sÃ£o do usuÃ¡rio
             if (visibleSlugs.has(b.taigaProject) && !mySlugs.has(b.taigaProject)) {
               for (const o of world.listObjects()) {
                 if (o.meta?.boxId === b.id) world.removeObject(o.id);
@@ -660,10 +862,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           }
         }
       } catch (err) {
-        console.warn('Erro ao sincronizar projetos do Taiga no prédio:', err);
+        console.warn('Erro ao sincronizar projetos do Taiga no prÃ©dio:', err);
       }
     } else if (appSession) {
-      // Autenticado só na conta do app (sem Taiga) — cena local/demo disponível
+      // Autenticado sÃ³ na conta do app (sem Taiga) â€” cena local/demo disponÃ­vel
       buildingView.setUserProfile({
         name: appSession.email,
         email: appSession.email,
@@ -671,7 +873,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         isAuth: true,
       });
     } else {
-      // Fail-open sem backend: visitante em modo demo (sem dados de ninguém)
+      // Fail-open sem backend: visitante em modo demo (sem dados de ninguÃ©m)
       buildingView.setUserProfile({
         name: 'Entrar / Perfil',
         photo: customAvatar,
@@ -679,8 +881,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       });
     }
 
-    // 5) Caixas exibidas: isolamento Taiga (só MEUS projetos) × visão ativa
-    //    (prédio 1 pessoal × prédio 2 trabalho). Sem Taiga, só o pessoal.
+    // 5) Caixas exibidas: isolamento Taiga (sÃ³ MEUS projetos) Ã— visÃ£o ativa
+    //    (prÃ©dio 1 pessoal Ã— prÃ©dio 2 trabalho). Sem Taiga, sÃ³ o pessoal.
     if (me) {
       const savedView = await repo.getSetting<string>('viewMode', 'personal').catch(() => 'personal');
       viewMode = savedView === 'work' ? 'work' : 'personal';
@@ -690,8 +892,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     overlay.setViewSwitchVisible(!!me);
     refreshBoxes();
 
-    // PR4.14/4.16 — saiu do muro (login/cadastro): reabre o dashboard e
-    // abaixas o véu que cobria cena e HUD.
+    // PR4.14/4.16 â€” saiu do muro (login/cadastro): reabre o dashboard e
+    // abaixas o vÃ©u que cobria cena e HUD.
     if (loginWalled) {
       loginWalled = false;
       overlay.setAuthWall(false);
@@ -706,17 +908,17 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     void openUserProfileModal();
   });
 
-  // Dispara a inicialização e sincronização do Prédio do usuário
+  // Dispara a inicializaÃ§Ã£o e sincronizaÃ§Ã£o do PrÃ©dio do usuÃ¡rio
   void initUserBuilding();
 
-  // Busca global no dashboard do prédio
+  // Busca global no dashboard do prÃ©dio
   buildingView.onSearch((query) => {
     if (!query.trim()) {
       buildingView.setSearchMatches([], '');
       return;
     }
     const rawStats = world.getBoxStats();
-    // PR4.16 — busca só na visão ativa (pessoal × trabalho): o número do
+    // PR4.16 â€” busca sÃ³ na visÃ£o ativa (pessoal Ã— trabalho): o nÃºmero do
     // andar precisa bater com a lista/pilha mostrada na tela.
     const boxes = viewBoxes.length > 0 ? viewBoxes : world.listBoxes();
     const matches: import('../building/BuildingView').SearchMatch[] = [];
@@ -735,7 +937,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     buildingView.setSearchMatches(matches, query);
   });
 
-  // Clique em dot → navega até a nota específica
+  // Clique em dot â†’ navega atÃ© a nota especÃ­fica
   buildingView.onItemDotClick((itemId, boxId) => {
     buildingView.hide(() => {
       overlay.hideBuildingBack();
@@ -750,8 +952,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     });
   });
 
-  // PR4.13 — ícones do HUD (☰ Andares / 📊 Resumo) espelham o estado dos
-  // painéis: aceso = aberto. show() dispara a sincronização inicial.
+  // PR4.13 â€” Ã­cones do HUD (â˜° Andares / ðŸ“Š Resumo) espelham o estado dos
+  // painÃ©is: aceso = aberto. show() dispara a sincronizaÃ§Ã£o inicial.
   buildingView.onPanelsChange((floors, summary) => {
     overlay.setPanelActive('floors', floors);
     overlay.setPanelActive('summary', summary);
@@ -763,7 +965,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     buildingView.show();
   }
   buildingView.onFloorClick((boxId) => {
-    // Fade-out prédio → entra na caixa e voa a câmera para ela
+    // Fade-out prÃ©dio â†’ entra na caixa e voa a cÃ¢mera para ela
     buildingView.hide(() => {
       overlay.hideBuildingBack();
       const box = world.getBox(boxId);
@@ -772,16 +974,16 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         world.flyToBox(boxId);
         overlay.toast(t('toast.buildingEntered', { name: box.name }));
         overlay.showBuildingBack();
-        void syncBacklog(boxId); // PR4.5 — backlog: puxa as stories do Taiga
-        void syncSprint(boxId);  // PR4.6 — sprint: distribui stories nas raias
-        // Sincroniza barra de zoom com a distância destino do flyToBox (~90)
+        void syncBacklog(boxId); // PR4.5 â€” backlog: puxa as stories do Taiga
+        void syncSprint(boxId);  // PR4.6 â€” sprint: distribui stories nas raias
+        // Sincroniza barra de zoom com a distÃ¢ncia destino do flyToBox (~90)
         setTimeout(() => overlay.setZoomSliderValue(world.getCamera().distance), 600);
       }
     });
   });
 
-  // PR4.16 — favorito do andar: grava no snapshot e re-renderiza a lista.
-  // Persistência imediata (não espera o SAVE_INTERVAL): o usuário espera
+  // PR4.16 â€” favorito do andar: grava no snapshot e re-renderiza a lista.
+  // PersistÃªncia imediata (nÃ£o espera o SAVE_INTERVAL): o usuÃ¡rio espera
   // que a estrela sobreviva a um F5 assim que ela acende/apaga.
   buildingView.onFloorFavorite((boxId, isFavorite) => {
     if (!world.setBoxFavorite(boxId, isFavorite)) return;
@@ -795,19 +997,19 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     );
   });
 
-  // Input semântico: injeta o resolvedor de piso (sem three no adapter)
+  // Input semÃ¢ntico: injeta o resolvedor de piso (sem three no adapter)
   const resolveFloor = makeFloorResolver(renderer);
   const input = new PointerInput(resolveFloor);
   input.attach(renderer.getCanvas());
 
-  // Listener de ações → world (e menu de contexto p/ overlay)
+  // Listener de aÃ§Ãµes â†’ world (e menu de contexto p/ overlay)
   // Alvo atual do menu de contexto (atualizado a cada abertura)
   let ctxTarget: string | null = null;
-  // Alvos da ação: a seleção INTEIRA se o item clicado está nela, senão só ele
+  // Alvos da aÃ§Ã£o: a seleÃ§Ã£o INTEIRA se o item clicado estÃ¡ nela, senÃ£o sÃ³ ele
   let ctxTargets: string[] = [];
-  // Ponto de chão onde o menu foi aberto (p/ criar nota adesiva)
+  // Ponto de chÃ£o onde o menu foi aberto (p/ criar nota adesiva)
   let ctxFloorPoint: { x: number; y: number; z: number } | null = null;
-  /** PR10 — alvo e tela do menu secundário "Configurações da imagem". */
+  /** PR10 â€” alvo e tela do menu secundÃ¡rio "ConfiguraÃ§Ãµes da imagem". */
   let ctxPhotoId: string | null = null;
   let ctxScreen: { x: number; y: number } = { x: 0, y: 0 };
   // Rastreio de arraste p/ detectar "soltar em pasta" (moveInto, M2)
@@ -815,10 +1017,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   let wallDrawStart: { x: number; z: number } | null = null;
   let pendingLinkSource: { type: 'object' | 'box' | 'room'; id: string } | null = null;
   /**
-   * Última pasta sob o cursor durante o arraste (excluindo o arrastado).
-   * A pasta é empurrada pelo corpo cinemático do arrastado e pode deslizar
-   * para fora do raio de captura antes do soltar — o cursor ainda conta
-   * como "sobre a pasta" se estiver perto de onde ela foi vista por último.
+   * Ãšltima pasta sob o cursor durante o arraste (excluindo o arrastado).
+   * A pasta Ã© empurrada pelo corpo cinemÃ¡tico do arrastado e pode deslizar
+   * para fora do raio de captura antes do soltar â€” o cursor ainda conta
+   * como "sobre a pasta" se estiver perto de onde ela foi vista por Ãºltimo.
    */
   let dropCandidate: { id: string; world: { x: number; y: number; z: number } } | null = null;
   /** Mesmo raio de captura do pickAt (unidades de mundo). */
@@ -826,7 +1028,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   const distXZ = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
     Math.hypot(a.x - b.x, a.z - b.z);
 
-  /** Feedback de escala (P0): limite ("não dá para mais!") ou % atual. */
+  /** Feedback de escala (P0): limite ("nÃ£o dÃ¡ para mais!") ou % atual. */
   const toastScale = (r: {
     changed: number;
     limit: 'max' | 'min' | null;
@@ -839,17 +1041,17 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     else overlay.toast(t('toast.nothingToScale'));
   };
 
-  /** Persistência imediata de um objeto (notas e nomes): não espera o flush de 2 s. */
+  /** PersistÃªncia imediata de um objeto (notas e nomes): nÃ£o espera o flush de 2 s. */
   const persistObject = (id: string) => {
     const o = world.getObject(id);
     if (o) repo.upsertObject(o).catch((e) => console.warn('save do objeto falhou', e));
   };
-  /** Remove o objeto do banco logo após apagá-lo do mundo (ex.: nota esvaziada). */
+  /** Remove o objeto do banco logo apÃ³s apagÃ¡-lo do mundo (ex.: nota esvaziada). */
   const forgetObject = (id: string) => {
     repo.deleteObject(id).catch(() => {});
   };
 
-  /** PR12 — abre o EDITOR RICO da nota (modal grande estilo Keep) e salva. */
+  /** PR12 â€” abre o EDITOR RICO da nota (modal grande estilo Keep) e salva. */
   const openNoteEditor = (id: string, isNew = false) => {
     const o = world.getObject(id);
     if (!o) return;
@@ -862,11 +1064,11 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         reminder: typeof o.meta.noteReminder === 'number' ? (o.meta.noteReminder as number) : null,
       })
       .then((draft) => {
-        // Nota NOVA vazia (sem texto, título e desenho) = não criar (Keep).
-        // PR4.17 — nota EXISTENTE nunca é apagada pelo editor: mesmo que o
-        // rascunho venha vazio por qualquer motivo, a anotação fica (em
-        // branco) em vez de sumir do mundo e do banco. Perder nota é pior
-        // que nota em branco — apagar continua possível pelo menu.
+        // Nota NOVA vazia (sem texto, tÃ­tulo e desenho) = nÃ£o criar (Keep).
+        // PR4.17 â€” nota EXISTENTE nunca Ã© apagada pelo editor: mesmo que o
+        // rascunho venha vazio por qualquer motivo, a anotaÃ§Ã£o fica (em
+        // branco) em vez de sumir do mundo e do banco. Perder nota Ã© pior
+        // que nota em branco â€” apagar continua possÃ­vel pelo menu.
         const empty =
           draft.text.trim() === '' && draft.title.trim() === '' && draft.drawing === null;
         if (empty && isNew) {
@@ -876,7 +1078,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           return;
         }
         if (empty && !isNew) {
-          console.warn('editor devolveu nota vazia — mantendo a anotação (anti-perda PR4.17)');
+          console.warn('editor devolveu nota vazia â€” mantendo a anotaÃ§Ã£o (anti-perda PR4.17)');
         }
         world.setNoteText(id, draft.text);
         world.setNoteMeta(id, {
@@ -885,14 +1087,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           noteReminder: draft.reminder,
           noteDrawing: draft.drawing,
         });
-        // 1º lembrete → pede permissão de notificação (push)
+        // 1Âº lembrete â†’ pede permissÃ£o de notificaÃ§Ã£o (push)
         if (draft.reminder !== null && 'Notification' in window && Notification.permission === 'default') {
           void Notification.requestPermission().catch(() => {});
         }
         persistObject(id);
         if (auth.current() && !persistLocked) {
           void flushCloudSyncNow().then((ok) => {
-            if (ok) overlay.toast(isNew ? `${t('toast.noteCreated')} · ${t('toast.noteSavedDb')}` : t('toast.noteSavedDb'));
+            if (ok) overlay.toast(isNew ? `${t('toast.noteCreated')} Â· ${t('toast.noteSavedDb')}` : t('toast.noteSavedDb'));
             else overlay.toast(t('ui.profile.cloudSavedErr'));
           });
         } else if (isNew) {
@@ -908,14 +1110,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       else if (r.kind === 'imported') overlay.toast(t('toast.folderImported'));
       else if (r.kind === 'downloaded') overlay.toast(t('toast.downloading'));
       else if (r.kind === 'unsupported')
-        // Objeto demo ou sem arquivo real atrás (ex.: cena inicial) — antes era
-        // silencioso e parecia "duplo-clique não funciona".
+        // Objeto demo ou sem arquivo real atrÃ¡s (ex.: cena inicial) â€” antes era
+        // silencioso e parecia "duplo-clique nÃ£o funciona".
         overlay.toast(t('toast.unsupportedFile'));
       else if (r.kind === 'error') overlay.toast(t('toast.openFailed'));
     });
   };
 
-  /** PR9 — abre um arquivo PELO CAMINHO (itens do modal de pasta). */
+  /** PR9 â€” abre um arquivo PELO CAMINHO (itens do modal de pasta). */
   const openPathAndShow = (path: string) => {
     void files.openPath(path).then((r) => {
       if (r.kind === 'preview') overlay.showPreview(r);
@@ -925,11 +1127,11 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   };
 
   /**
-   * PR9 — modal de vidro com o conteúdo de uma pasta (duplo-clique).
+   * PR9 â€” modal de vidro com o conteÃºdo de uma pasta (duplo-clique).
    * Item-pasta navega (re-render do modal); item-arquivo abre.
    */
   const showFolderContents = (path: string, fallbackName: string) => {
-    // PR10 — id do ícone da pasta (para extrair perto dela e repintar o contador)
+    // PR10 â€” id do Ã­cone da pasta (para extrair perto dela e repintar o contador)
     const dirId =
       world.listObjects().find((o) => o.meta.fsPath === path)?.id ?? undefined;
     void files.listFolder(path).then((items) => {
@@ -941,7 +1143,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           else openPathAndShow(p);
         },
         onClose: () => {},
-        // PR10 — excluir o arquivo de dentro da pasta (tomba + apaga)
+        // PR10 â€” excluir o arquivo de dentro da pasta (tomba + apaga)
         onDelete: (p) => {
           void files.deletePath(p).then(() => {
             if (dirId) void files.updateFolderCount(dirId);
@@ -949,7 +1151,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
             showFolderContents(path, fallbackName); // reabre atualizado
           });
         },
-        // PR10 — tirar da pasta: move p/ a raiz e devolve o ícone à mesa
+        // PR10 â€” tirar da pasta: move p/ a raiz e devolve o Ã­cone Ã  mesa
         onExtract: (p) => {
           void files.extractFromFolder(p, dirId).then((id) => {
             if (dirId) void files.updateFolderCount(dirId);
@@ -967,21 +1169,21 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (a === 'open' && ctxTarget) {
       openAndShow(ctxTarget);
     } else if (a === 'photoConfig' && ctxTarget) {
-      // PR10 — menu SECUNDÁRIO de configurações da imagem: abre outro menu
-      // de contexto com as opções da foto. O alvo fica guardado em ctxPhotoId
-      // (ctxTarget é limpo ao fim deste handler).
+      // PR10 â€” menu SECUNDÃRIO de configuraÃ§Ãµes da imagem: abre outro menu
+      // de contexto com as opÃ§Ãµes da foto. O alvo fica guardado em ctxPhotoId
+      // (ctxTarget Ã© limpo ao fim deste handler).
       ctxPhotoId = ctxTarget;
       const framed = world.getObject(ctxPhotoId)?.meta.photoFrame !== false;
       overlay.showContextMenu(ctxScreen, [
         {
-          label: `${t('menu.photoFrame')} (${framed ? '✓' : '✗'})`,
+          label: `${t('menu.photoFrame')} (${framed ? 'âœ“' : 'âœ—'})`,
           action: 'photoFrame',
         },
         { label: t('menu.scaleUp'), action: 'photoScaleUp' },
         { label: t('menu.scaleDown'), action: 'photoScaleDown' },
         { label: t('menu.rotate'), action: 'photoRotate' },
       ]);
-      return; // mantém ctxPhotoId para as ações do menu secundário
+      return; // mantÃ©m ctxPhotoId para as aÃ§Ãµes do menu secundÃ¡rio
     } else if (a === 'photoFrame' && ctxPhotoId) {
       const cur = world.getObject(ctxPhotoId)?.meta.photoFrame !== false;
       void files.applyPhotoFrame(ctxPhotoId, !cur).then((ok) => {
@@ -995,8 +1197,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       world.rotateSelection(Math.PI / 4, [ctxPhotoId]);
       ctxPhotoId = null;
     } else if (a === 'saveFile' && ctxTarget) {
-      // PR8: baixa uma cópia p/ a pasta Downloads (o navegador não abre o
-      // Explorer num caminho — isso só num app desktop empacotado)
+      // PR8: baixa uma cÃ³pia p/ a pasta Downloads (o navegador nÃ£o abre o
+      // Explorer num caminho â€” isso sÃ³ num app desktop empacotado)
       void files.downloadObject(ctxTarget).then((r) => {
         if (r.kind === 'downloaded') overlay.toast(t('toast.saved', { name: r.name }));
         else if (r.kind === 'error') overlay.toast(t('toast.saveFailed'));
@@ -1052,7 +1254,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           .then((txt) => {
             const snap: unknown = JSON.parse(txt);
             const objs = (snap as { objects?: unknown[] } | null)?.objects;
-            if (!Array.isArray(objs)) throw new Error('formato inválido');
+            if (!Array.isArray(objs)) throw new Error('formato invÃ¡lido');
             world.loadSnapshot(snap as Parameters<typeof world.loadSnapshot>[0]);
             const n = objs.length;
             return repo.saveScene(world.toSnapshot()).then(() => n);
@@ -1065,13 +1267,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       };
       input.click();
     } else if (a === 'delete' && ctxTargets.length > 0) {
-      // Multi-select: se o item clicado está na seleção, exclui a seleção
-      // inteira; senão só o item clicado (Fase 7)
+      // Multi-select: se o item clicado estÃ¡ na seleÃ§Ã£o, exclui a seleÃ§Ã£o
+      // inteira; senÃ£o sÃ³ o item clicado (Fase 7)
       const ids = ctxTargets;
-      // Objetos de FS (pasta/arquivo com fsPath): o ícone sai da cena E o
-      // conteúdo é apagado do sandbox (OPFS) — e o caminho é "tombado" p/ o
-      // watcher de 5 s não recriar o ícone (bug: pasta excluída ressuscitava).
-      // Objetos demo (sem fsPath): só o ícone sai, como antes.
+      // Objetos de FS (pasta/arquivo com fsPath): o Ã­cone sai da cena E o
+      // conteÃºdo Ã© apagado do sandbox (OPFS) â€” e o caminho Ã© "tombado" p/ o
+      // watcher de 5 s nÃ£o recriar o Ã­cone (bug: pasta excluÃ­da ressuscitava).
+      // Objetos demo (sem fsPath): sÃ³ o Ã­cone sai, como antes.
       for (const id of ids) {
         if (typeof world.getObject(id)?.meta.fsPath === 'string') void files.deleteFsObject(id);
         else world.removeObject(id);
@@ -1116,32 +1318,32 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       const pinned = world.togglePin(ctxTarget);
       overlay.toast(pinned ? t('toast.pinned') : t('toast.unpinned'));
     } else if (a === 'gridView') {
-      // P0 — Grid View da seleção
+      // P0 â€” Grid View da seleÃ§Ã£o
       const n = world.gridViewSelection(ctxTargets);
       overlay.toast(n > 0 ? t('toast.gridApplied') : t('toast.nothingToGrid'));
     } else if (a === 'sortBySize' || a === 'sortByType') {
-      // P0 — Sort by Size / Sort by Type
+      // P0 â€” Sort by Size / Sort by Type
       const bySize = a === 'sortBySize';
       const n = world.sortSelection(bySize ? 'size' : 'type', ctxTargets);
       overlay.toast(
         n > 0 ? t(bySize ? 'toast.sortedBySize' : 'toast.sortedByType') : t('toast.nothingToGrid'),
       );
     } else if (a === 'duplicate') {
-      // P0 — Duplicar seleção
+      // P0 â€” Duplicar seleÃ§Ã£o
       const n = world.duplicateSelection(ctxTargets);
       overlay.toast(n > 0 ? t('toast.duplicated', { n }) : t('toast.nothingToDuplicate'));
     } else if (a === 'scaleUp' || a === 'scaleDown') {
-      // P0 — Escala com feedback de limite
+      // P0 â€” Escala com feedback de limite
       toastScale(world.scaleSelection(a === 'scaleUp' ? 1 : -1, ctxTargets));
     } else if (a === 'newNote' && ctxFloorPoint) {
-      // PR12 — cria a nota e abre o EDITOR RICO direto (modal grande)
+      // PR12 â€” cria a nota e abre o EDITOR RICO direto (modal grande)
       const id = world.addStickyNote(
         { x: ctxFloorPoint.x, y: 1.2, z: ctxFloorPoint.z },
         '',
       );
       openNoteEditor(id, true);
     } else if (a === 'newFolder' && ctxFloorPoint) {
-      // Pasta virtual na cena (item 6): diretório no FS + ícone de pasta
+      // Pasta virtual na cena (item 6): diretÃ³rio no FS + Ã­cone de pasta
       void files.createFolder(t('menu.newFolderName'), ctxFloorPoint).then((r) => {
         if (!r) overlay.toast(t('toast.folderCreateFailed'));
         else {
@@ -1150,7 +1352,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         }
       });
     } else if (a === 'editNote' && ctxTarget && world.isStickyNote(ctxTarget)) {
-      // PR12 — menu "Editar nota" abre o EDITOR RICO
+      // PR12 â€” menu "Editar nota" abre o EDITOR RICO
       openNoteEditor(ctxTarget);
     } else if (a === 'drawWall' && ctxFloorPoint) {
       wallDrawStart = { x: ctxFloorPoint.x, z: ctxFloorPoint.z };
@@ -1161,7 +1363,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       if (box) {
         const screen = renderer.projectToScreen(ctxFloorPoint);
         void overlay
-          .editNote({ x: screen.x, y: screen.y }, '', 'Nome da sala (ex.: Família, Saúde, Proposta)')
+          .editNote({ x: screen.x, y: screen.y }, '', 'Nome da sala (ex.: FamÃ­lia, SaÃºde, Proposta)')
           .then((name) => {
             const clean = name.trim();
             if (!clean) return;
@@ -1217,54 +1419,65 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         void flushCloudSyncNow();
         overlay.toast(t('toast.linkCreated'));
       }
+    } else if (a === 'loadTaigaBoard') {
+      const box = world.getBox(world.getCurrentBoxId());
+      if (box) void loadTaigaBoardIntoBox(box.id, box.taigaProject);
     } else if (a === 'configProject') {
       const box = world.getBox(world.getCurrentBoxId());
       if (box) {
-        overlay.showBoxConfigModal({
-          box,
-          otherBoxes: world
-            .listBoxes()
-            .filter((b) => b.id !== box.id)
-            .map((b) => ({ id: b.id, name: b.name })),
-          onSaveMeta: (patch) => {
-            world.updateBoxMeta(box.id, patch);
-            refreshBoxes();
-            void flushCloudSyncNow();
-          },
-          onApplyTemplate: (tpl) => {
-            world.applyBoxTemplate(box.id, tpl);
-            blueprint.sync(world);
-            refreshBoxes();
-            void flushCloudSyncNow();
-            overlay.toast(t('toast.templateApplied'));
-          },
-          onRemoveWall: (wid) => {
-            world.removeBoxWall(box.id, wid);
-            blueprint.sync(world);
-            refreshBoxes();
-            void flushCloudSyncNow();
-          },
-          onRemoveRoom: (rid) => {
-            world.removeBoxRoom(box.id, rid);
-            blueprint.sync(world);
-            refreshBoxes();
-            void flushCloudSyncNow();
-          },
-          onLinkToBox: (targetBoxId, label) => {
-            world.addLink({
-              fromType: 'box',
-              fromId: box.id,
-              toType: 'box',
-              toId: targetBoxId,
-              label,
-              color: '#fb923c',
-            });
-            blueprint.sync(world);
-            refreshBoxes();
-            void flushCloudSyncNow();
-            overlay.toast(t('toast.linkCreated'));
-          },
-        });
+        void (async () => {
+          const taigaProjects = getTaigaToken()
+            ? pickMyProjects(await fetchTaigaProjects().catch(() => []))
+                .map((p) => ({ slug: p.slug, name: p.name }))
+            : [];
+          overlay.showBoxConfigModal({
+            box,
+            otherBoxes: world
+              .listBoxes()
+              .filter((b) => b.id !== box.id)
+              .map((b) => ({ id: b.id, name: b.name })),
+            taigaProjects,
+            onSaveMeta: (patch) => {
+              world.updateBoxMeta(box.id, patch);
+              refreshBoxes();
+              void flushCloudSyncNow();
+            },
+            onApplyTemplate: (tpl) => {
+              world.applyBoxTemplate(box.id, tpl);
+              blueprint.sync(world);
+              refreshBoxes();
+              void flushCloudSyncNow();
+              overlay.toast(t('toast.templateApplied'));
+            },
+            onLoadTaigaBoard: (projectSlug) => loadTaigaBoardIntoBox(box.id, projectSlug),
+            onRemoveWall: (wid) => {
+              world.removeBoxWall(box.id, wid);
+              blueprint.sync(world);
+              refreshBoxes();
+              void flushCloudSyncNow();
+            },
+            onRemoveRoom: (rid) => {
+              world.removeBoxRoom(box.id, rid);
+              blueprint.sync(world);
+              refreshBoxes();
+              void flushCloudSyncNow();
+            },
+            onLinkToBox: (targetBoxId, label) => {
+              world.addLink({
+                fromType: 'box',
+                fromId: box.id,
+                toType: 'box',
+                toId: targetBoxId,
+                label,
+                color: '#fb923c',
+              });
+              blueprint.sync(world);
+              refreshBoxes();
+              void flushCloudSyncNow();
+              overlay.toast(t('toast.linkCreated'));
+            },
+          });
+        })();
       }
     }
     ctxTarget = null;
@@ -1292,7 +1505,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (action.type === 'context') {
       ctxTarget = world.pickObjectAt(action.world, action.screen);
       ctxScreen = { ...action.screen };
-      // Alvos: seleção inteira se o item clicado está selecionado, senão só ele
+      // Alvos: seleÃ§Ã£o inteira se o item clicado estÃ¡ selecionado, senÃ£o sÃ³ ele
       const selected = world.getSelectedIds();
       ctxTargets = ctxTarget
         ? selected.includes(ctxTarget)
@@ -1313,7 +1526,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         if (world.isStickyNote(ctxTarget)) {
           items.push({ label: t('menu.editNote'), action: 'editNote', hint: t('hint.editNote') });
         }
-        // PR10 — imagens ganham o menu secundário de configurações (moldura…)
+        // PR10 â€” imagens ganham o menu secundÃ¡rio de configuraÃ§Ãµes (molduraâ€¦)
         const ctxObj = world.getObject(ctxTarget);
         const fsPathCtx = ctxObj?.meta.fsPath;
         if (
@@ -1352,7 +1565,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           action: 'pin',
           hint: pinned ? t('hint.unpin') : t('hint.pin'),
         });
-        // P0 — operações sobre a SELEÇÃO (grade, ordenar, duplicar, escala)
+        // P0 â€” operaÃ§Ãµes sobre a SELEÃ‡ÃƒO (grade, ordenar, duplicar, escala)
         items.push({ label: t('menu.gridView'), action: 'gridView', hint: t('hint.gridView') });
         items.push({
           label: t('menu.sortBySize'),
@@ -1381,7 +1594,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         }
         items.push({ label: t('menu.delete'), action: 'delete', danger: true, hint: t('hint.delete') });
       }
-      // Chão vazio → criar nota adesiva + auto-pilha por tipo (M6 / Fase 7) + toggles P1
+      // ChÃ£o vazio â†’ criar nota adesiva + auto-pilha por tipo (M6 / Fase 7) + toggles P1
       if (!ctxTarget) {
         ctxFloorPoint = { ...action.world };
         items.push({ label: t('menu.newNote'), action: 'newNote', hint: t('hint.newNote') });
@@ -1389,23 +1602,26 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         items.push({ label: t('menu.drawWall'), action: 'drawWall' });
         items.push({ label: t('menu.addRoom'), action: 'addRoom' });
         items.push({ label: t('menu.configProject'), action: 'configProject' });
+        if (world.getBox(world.getCurrentBoxId())?.category === 'taiga' || world.getBox(world.getCurrentBoxId())?.taigaProject) {
+          items.push({ label: t('menu.loadTaigaBoard'), action: 'loadTaigaBoard' });
+        }
         items.push({ label: t('menu.linkFrom'), action: 'linkFrom' });
         if (pendingLinkSource) {
           items.push({ label: t('menu.linkTo'), action: 'linkTo' });
         }
         items.push({ label: t('menu.autoPile'), action: 'autoPile', hint: t('hint.autoPile') });
         items.push({
-          label: `${t('menu.toggleAutoAlign')} (${world.isAutoAlign() ? '✓' : '✗'})`,
+          label: `${t('menu.toggleAutoAlign')} (${world.isAutoAlign() ? 'âœ“' : 'âœ—'})`,
           action: 'toggleAutoAlign',
           hint: t('hint.toggleAutoAlign'),
         });
         items.push({
-          label: `${t('menu.toggleExplodingPiles')} (${world.isExplodingPiles() ? '✓' : '✗'})`,
+          label: `${t('menu.toggleExplodingPiles')} (${world.isExplodingPiles() ? 'âœ“' : 'âœ—'})`,
           action: 'toggleExplodingPiles',
           hint: t('hint.toggleExplodingPiles'),
         });
         items.push({
-          label: `${t('menu.toggleWallPin')} (${world.isAutoWallPin() ? '✓' : '✗'})`,
+          label: `${t('menu.toggleWallPin')} (${world.isAutoWallPin() ? 'âœ“' : 'âœ—'})`,
           action: 'toggleWallPin',
           hint: t('hint.toggleWallPin'),
         });
@@ -1415,7 +1631,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           hint: t('hint.physicsLevel'),
         });
         items.push({
-          label: `${t('menu.toggleShowNames')} (${world.isShowNames() ? '✓' : '✗'})`,
+          label: `${t('menu.toggleShowNames')} (${world.isShowNames() ? 'âœ“' : 'âœ—'})`,
           action: 'toggleShowNames',
           hint: t('hint.toggleShowNames'),
         });
@@ -1460,7 +1676,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       }
     }
 
-    // PR4.11 — Hover sobre itens do Taiga exibe o título completo em tooltip flutuante
+    // PR4.11 â€” Hover sobre itens do Taiga exibe o tÃ­tulo completo em tooltip flutuante
     if (action.type === 'hover') {
       const hoverId = world.pickObjectAt(action.world, action.screen);
       const hoverObj = hoverId ? world.getObject(hoverId) : null;
@@ -1474,13 +1690,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       overlay.setHoverTooltip(null, null);
     }
 
-    // Soltar em pasta → move o arquivo (M2)
+    // Soltar em pasta â†’ move o arquivo (M2)
     if (action.type === 'pointerDown') {
       dragSourceId = world.pickObjectAt(action.world, action.screen);
       dropCandidate = null;
     }
-    // Durante o arraste: lembra a ÚLTIMA pasta sob o cursor (excluindo o
-    // arrastado). A pasta é empurrada pelo corpo cinemático do arrastado e
+    // Durante o arraste: lembra a ÃšLTIMA pasta sob o cursor (excluindo o
+    // arrastado). A pasta Ã© empurrada pelo corpo cinemÃ¡tico do arrastado e
     // pode ter deslizado para fora do raio de captura no momento do soltar.
     if (action.type === 'pointerMove' && dragSourceId) {
       const hover = world.pickObjectAt(action.world, action.screen, dragSourceId);
@@ -1490,12 +1706,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
     world.processAction(action);
     if (action.type === 'pointerUp' && dragSourceId) {
-      // Exclui o próprio arrastado: ele está sob o cursor (d≈0) e sem o
-      // exclude ele sempre "ganha" o pick → dropTarget === dragSourceId →
-      // o moveInto nunca dispara (bug: itens não entram nas pastas).
+      // Exclui o prÃ³prio arrastado: ele estÃ¡ sob o cursor (dâ‰ˆ0) e sem o
+      // exclude ele sempre "ganha" o pick â†’ dropTarget === dragSourceId â†’
+      // o moveInto nunca dispara (bug: itens nÃ£o entram nas pastas).
       let dropTarget = world.pickObjectAt(action.world, action.screen, dragSourceId);
-      // A pasta empurrada: se durante a aproximação ela esteve sob o cursor e
-      // o cursor ainda está perto de onde ela estava, aceita como alvo.
+      // A pasta empurrada: se durante a aproximaÃ§Ã£o ela esteve sob o cursor e
+      // o cursor ainda estÃ¡ perto de onde ela estava, aceita como alvo.
       if (
         dropCandidate &&
         (dropTarget === null || world.getObject(dropTarget)?.meta.isDir !== true) &&
@@ -1521,7 +1737,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   });
 
   // -------------------------------------------------------------------------
-  // PR8 — arrastar arquivo DO SISTEMA (Explorer/Finder) para a cena
+  // PR8 â€” arrastar arquivo DO SISTEMA (Explorer/Finder) para a cena
   // -------------------------------------------------------------------------
   const canvas = renderer.getCanvas();
   canvas.addEventListener('pointerleave', () => overlay.setHoverTooltip(null, null));
@@ -1539,21 +1755,21 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     e.preventDefault();
     const list = [...e.dataTransfer!.files];
     if (list.length === 0) return;
-    // resolveFloor espera coordenada LOCAL do canvas (client − rect)
+    // resolveFloor espera coordenada LOCAL do canvas (client âˆ’ rect)
     const r = canvas.getBoundingClientRect();
     const at = resolveFloor({ x: e.clientX - r.left, y: e.clientY - r.top });
     void files.importFiles(list, at).then((res) => {
       const msg = t('toast.filesAdded', { n: res.files });
       overlay.toast(
-        res.skipped ? `${msg} · ${t('toast.filesSkipped', { n: res.skipped ?? 0 })}` : msg,
+        res.skipped ? `${msg} Â· ${t('toast.filesSkipped', { n: res.skipped ?? 0 })}` : msg,
       );
     });
   });
 
   // -------------------------------------------------------------------------
-  // PR8/PR14 — clique numa nota adesiva abre o EDITOR RICO direto (sem o
+  // PR8/PR14 â€” clique numa nota adesiva abre o EDITOR RICO direto (sem o
   // card escuro de leitura). Clique vs. arrastar (moveu >6 px). O
-  // duplo-clique também abre (fallback — normalmente o 1º clique já abriu
+  // duplo-clique tambÃ©m abre (fallback â€” normalmente o 1Âº clique jÃ¡ abriu
   // o modal, que cobre o canvas e engole o resto do duplo-clique).
   // -------------------------------------------------------------------------
   // PR: clique simples na nota apenas seleciona/foca; o duplo-clique (2 cliques) abre o editor
@@ -1564,12 +1780,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   canvas.addEventListener('click', (e) => {
     const down = downScreen;
     downScreen = null;
-    // Foi arrasto, não clique
+    // Foi arrasto, nÃ£o clique
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
   });
 
-  // Duplo-clique (desktop) → em pilha: abre em leque; em nota: edita texto;
-  // no chão vazio: fecha leques; senão: abre o objeto (M2/Fase 7)
+  // Duplo-clique (desktop) â†’ em pilha: abre em leque; em nota: edita texto;
+  // no chÃ£o vazio: fecha leques; senÃ£o: abre o objeto (M2/Fase 7)
   const onDblClick = (e: MouseEvent) => {
     const rect = renderer.getCanvas().getBoundingClientRect();
     const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -1577,8 +1793,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     const worldPt = resolveFloor(screen);
     const target = world.pickObjectAt(worldPt, screen);
     if (!target) {
-      // Parede (item 4): clique projetado fora da sala → foca a câmera nela
-      // (direction.y >= 0 = raio não atinge o chão — "céu", não é parede)
+      // Parede (item 4): clique projetado fora da sala â†’ foca a cÃ¢mera nela
+      // (direction.y >= 0 = raio nÃ£o atinge o chÃ£o â€” "cÃ©u", nÃ£o Ã© parede)
       if (direction.y < -1e-4) {
         const wall = world.pickWall(worldPt);
         if (wall !== null) {
@@ -1586,19 +1802,19 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           return;
         }
       }
-      // Chão vazio → fecha a pilha aberta em grade (PR9) e/ou leques
+      // ChÃ£o vazio â†’ fecha a pilha aberta em grade (PR9) e/ou leques
       if (world.closeOpenPile()) overlay.toast(t('toast.pileClosed'));
       if (world.collapseFanOuts() > 0) overlay.toast(t('toast.fansClosed'));
       return;
     }
-    // Item de pilha → ABRE em grade sobre painel de vidro (PR9); se já é a
-    // pilha aberta, o duplo-clique fecha (toggle, como o ✕)
+    // Item de pilha â†’ ABRE em grade sobre painel de vidro (PR9); se jÃ¡ Ã© a
+    // pilha aberta, o duplo-clique fecha (toggle, como o âœ•)
     if (world.inPile(target)) {
       if (world.isPileOpen(target)) world.closeOpenPile();
       else world.openPileGrid(target);
       return;
     }
-    // Pasta (com fsPath) → modal de vidro com o conteúdo (PR9); o menu
+    // Pasta (com fsPath) â†’ modal de vidro com o conteÃºdo (PR9); o menu
     // "Abrir" continua importando os itens para a cena
     const alvoObj = world.getObject(target);
     if (alvoObj?.meta?.taigaStoryId !== undefined) {
@@ -1620,8 +1836,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       return;
     }
     if (world.isStickyNote(target)) {
-      // Fallback: se o 1º clique não abriu o editor (ex.: foi arrasto),
-      // o duplo-clique abre. O caso normal o modal já cobre o canvas.
+      // Fallback: se o 1Âº clique nÃ£o abriu o editor (ex.: foi arrasto),
+      // o duplo-clique abre. O caso normal o modal jÃ¡ cobre o canvas.
       openNoteEditor(target);
       return;
     }
@@ -1634,16 +1850,16 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     const w = sceneRoot.clientWidth || window.innerWidth;
     const h = sceneRoot.clientHeight || window.innerHeight;
     renderer.resize(w, h);
-    world.setCamera(world.getCamera()); // força re-render
+    world.setCamera(world.getCamera()); // forÃ§a re-render
   };
   window.addEventListener('resize', resize);
   resize();
 
-  // Teclado: presets de câmera (1–4), reset (0), escala (+/−), tema (T),
+  // Teclado: presets de cÃ¢mera (1â€“4), reset (0), escala (+/âˆ’), tema (T),
   // renomear (F2), excluir (Delete)
   const themeIdxRef = { value: themeIdx % THEMES.length };
   const onKey = (e: KeyboardEvent) => {
-    // Não rouba atalhos enquanto o usuário digita (editor rico contentEditable, inputs ou modais abertos)
+    // NÃ£o rouba atalhos enquanto o usuÃ¡rio digita (editor rico contentEditable, inputs ou modais abertos)
     const tgt = e.target as HTMLElement | null;
     const tag = tgt?.tagName;
     if (
@@ -1660,18 +1876,18 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (e.key >= '1' && e.key <= '4') {
       world.setCameraPreset(Number(e.key));
     } else if (e.key === '0') {
-      // Reset Camera (P0) — mesma vista do botão (preset 1)
+      // Reset Camera (P0) â€” mesma vista do botÃ£o (preset 1)
       world.setCameraPreset(1);
     } else if (e.key === '+' || e.key === '=') {
-      // P0 — escala da seleção com feedback de limite
+      // P0 â€” escala da seleÃ§Ã£o com feedback de limite
       toastScale(world.scaleSelection(1));
     } else if (e.key === '-' || e.key === '_') {
       toastScale(world.scaleSelection(-1));
     } else if (e.key === 'PageUp') {
-      // PR11 — zoom da câmera: aproximar (delta na escala do wheel: ~±100)
+      // PR11 â€” zoom da cÃ¢mera: aproximar (delta na escala do wheel: ~Â±100)
       world.zoomCamera(-80);
     } else if (e.key === 'PageDown') {
-      // PR11 — zoom da câmera: afastar
+      // PR11 â€” zoom da cÃ¢mera: afastar
       world.zoomCamera(80);
     } else if (e.key === 'F2') {
       // Renomear o selecionado (Fase 7)
@@ -1691,7 +1907,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           }
         });
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      // Excluir seleção múltipla (Fase 7)
+      // Excluir seleÃ§Ã£o mÃºltipla (Fase 7)
       const ids = world.getSelectedIds();
       if (ids.length === 0) return;
       for (const id of ids) world.removeObject(id);
@@ -1700,15 +1916,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   };
   window.addEventListener('keydown', onKey);
 
-  // Reset Camera (P0): botão na barra de ferramentas (overlay) → preset 1
+  // Reset Camera (P0): botÃ£o na barra de ferramentas (overlay) â†’ preset 1
   const onResetCamera = () => {
     world.setCameraPreset(1);
-    // Sincroniza a barra de zoom com a nova distância
+    // Sincroniza a barra de zoom com a nova distÃ¢ncia
     overlay.setZoomSliderValue(world.getCamera().distance);
   };
   overlayRoot.addEventListener('resetcamera', onResetCamera);
 
-  // Seleção de temas via menu suspenso do topo
+  // SeleÃ§Ã£o de temas via menu suspenso do topo
   overlayRoot.addEventListener('themechange', (e) => {
     const { index, name, theme } = (e as CustomEvent).detail as {
       index: number;
@@ -1722,8 +1938,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     overlay.toast(t('toast.theme', { name: t(`theme.${name}`) || name }));
   });
 
-  // PR15 — botão "Modo laço" (seleção múltipla no toque): liga/desliga o
-  // modo no World e sincroniza o estado visual do botão (+ toast de ajuda)
+  // PR15 â€” botÃ£o "Modo laÃ§o" (seleÃ§Ã£o mÃºltipla no toque): liga/desliga o
+  // modo no World e sincroniza o estado visual do botÃ£o (+ toast de ajuda)
   overlayRoot.addEventListener('lassomode', () => {
     world.setLassoMode(!world.isLassoMode());
   });
@@ -1732,8 +1948,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     overlay.toast(t(on ? 'toast.lassoOn' : 'toast.lassoOff'));
   });
 
-  // PR18 — busca nas notas: campo abre/fecha pelo botão 🔍; digitar filtra
-  // (debounce no overlay), Enter/› voam para o próximo match, ‹ volta
+  // PR18 â€” busca nas notas: campo abre/fecha pelo botÃ£o ðŸ”; digitar filtra
+  // (debounce no overlay), Enter/â€º voam para o prÃ³ximo match, â€¹ volta
   overlayRoot.addEventListener('searchtoggle', () => {
     const abrir = !overlay.isSearchBarVisible();
     overlay.showSearchBar(abrir);
@@ -1757,9 +1973,9 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   });
 
   // =========================================================================
-  // PR4a — Control Manager: engrenagem abre o painel com as CAIXAS (espaços
-  // chão+4 paredes onde pastas/arquivos/notas acontecem); clicar numa caixa
-  // fecha o painel, vira a caixa ATIVA e voa até ela (anim. da busca, PR18)
+  // PR4a â€” Control Manager: engrenagem abre o painel com as CAIXAS (espaÃ§os
+  // chÃ£o+4 paredes onde pastas/arquivos/notas acontecem); clicar numa caixa
+  // fecha o painel, vira a caixa ATIVA e voa atÃ© ela (anim. da busca, PR18)
   // =========================================================================
   overlayRoot.addEventListener('settingstoggle', () => {
     if (overlay.isBoxesPanelVisible()) {
@@ -1778,13 +1994,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     const id = (e as CustomEvent).detail as string;
     world.setCurrentBox(id);
     world.flyToBox(id);
-    void syncBacklog(id); // PR4.5 — backlog: atualiza as stories ao entrar
-    void syncSprint(id);  // PR4.6 — sprint: atualiza raias ao entrar
-    // Sincroniza barra de zoom com a distância destino do flyToBox (~90)
+    void syncBacklog(id); // PR4.5 â€” backlog: atualiza as stories ao entrar
+    void syncSprint(id);  // PR4.6 â€” sprint: atualiza raias ao entrar
+    // Sincroniza barra de zoom com a distÃ¢ncia destino do flyToBox (~90)
     setTimeout(() => overlay.setZoomSliderValue(world.getCamera().distance), 600);
   });
-  // PR4.2 — CRUD de caixas: criar (nome automático "Caixa n"), renomear,
-  // excluir (itens voltam p/ a Caixa Comum) — o painel re-renderiza em cima
+  // PR4.2 â€” CRUD de caixas: criar (nome automÃ¡tico "Caixa n"), renomear,
+  // excluir (itens voltam p/ a Caixa Comum) â€” o painel re-renderiza em cima
   const reopenBoxesPanel = () => {
     refreshBoxes();
     if (!overlay.isBoxesPanelVisible()) return;
@@ -1799,7 +2015,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     );
   };
   overlayRoot.addEventListener('boxcreate', (e) => {
-    // PR4.5/4.9 — detail virou objeto { type, project, projectName, sprintId, sprintName }
+    // PR4.5/4.9 â€” detail virou objeto { type, project, projectName, sprintId, sprintName }
     const raw = (e as CustomEvent).detail as
       | string
       | { type?: string; project?: string; projectName?: string; sprintId?: number; sprintName?: string };
@@ -1830,7 +2046,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (sprintName) {
       box.taigaSprintName = sprintName;
     }
-    // PR4.16 — caixa nova fora da visão atual (pessoal × trabalho)? A visão
+    // PR4.16 â€” caixa nova fora da visÃ£o atual (pessoal Ã— trabalho)? A visÃ£o
     // acompanha para a pessoa ver o que acabou de criar.
     if ((viewMode === 'work') !== !!project) {
       viewMode = project ? 'work' : 'personal';
@@ -1839,8 +2055,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
     overlay.toast(t('toast.boxCreated', { name: box.name }));
     reopenBoxesPanel();
-    void syncBacklog(box.id); // PR4.5 — backlog: puxa as stories na criação
-    void syncSprint(box.id);  // PR4.6/4.9 — sprint: puxa stories da sprint selecionada/ativa na criação
+    void syncBacklog(box.id); // PR4.5 â€” backlog: puxa as stories na criaÃ§Ã£o
+    void syncSprint(box.id);  // PR4.6/4.9 â€” sprint: puxa stories da sprint selecionada/ativa na criaÃ§Ã£o
   });
   overlayRoot.addEventListener('boxrename', (e) => {
     const { id, name } = (e as CustomEvent).detail as { id: string; name: string };
@@ -1854,7 +2070,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     reopenBoxesPanel();
   });
 
-  // PR4.4 — Building View: toggle prédio e voltar ao prédio
+  // PR4.4 â€” Building View: toggle prÃ©dio e voltar ao prÃ©dio
   overlayRoot.addEventListener('buildingtoggle', () => {
     if (buildingView.isVisible()) {
       buildingView.hide();
@@ -1863,16 +2079,16 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setSprintBadge(curBox.taigaSprintName || 'Sprint', true);
       }
     } else {
-      // #58 (mobile): ao abrir o prédio o badge de sprint não faz sentido;
-      // PR4.16: refreshBoxes sincroniza lista/resumo/🏠🏢 da visão ativa.
+      // #58 (mobile): ao abrir o prÃ©dio o badge de sprint nÃ£o faz sentido;
+      // PR4.16: refreshBoxes sincroniza lista/resumo/ðŸ ðŸ¢ da visÃ£o ativa.
       overlay.hideSprintBadge();
       refreshBoxes();
       buildingView.show();
     }
   });
 
-  // PR4.13 — ☰ Andares / 📊 Resumo: abrem e fecham TAMBÉM no ambiente das
-  // caixas (os painéis saem do dashboard do prédio e flutuam sobre a cena).
+  // PR4.13 â€” â˜° Andares / ðŸ“Š Resumo: abrem e fecham TAMBÃ‰M no ambiente das
+  // caixas (os painÃ©is saem do dashboard do prÃ©dio e flutuam sobre a cena).
   overlayRoot.addEventListener('floorspanel', () => {
     if (buildingView.togglePanel('floors')) updateBuildingStats();
   });
@@ -1880,16 +2096,16 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (buildingView.togglePanel('summary')) updateBuildingStats();
   });
 
-  // PR4.16 — ⭐ do HUD: filtra andares/projetos (lista E pilha 3D) pelos
-  // favoritos. Se ainda não há nenhum, a lista explica em vez de ficar vazia.
+  // PR4.16 â€” â­ do HUD: filtra andares/projetos (lista E pilha 3D) pelos
+  // favoritos. Se ainda nÃ£o hÃ¡ nenhum, a lista explica em vez de ficar vazia.
   overlayRoot.addEventListener('favoritefilter', (e) => {
     const on = (e as CustomEvent<{ on: boolean }>).detail.on;
     buildingView.setFavoriteFilter(on);
     overlay.toast(t(on ? 'toast.filterFavOn' : 'toast.filterFavOff'));
   });
 
-  // PR4.16 — 🏠/🏢 do HUD: alterna prédio 1 (pessoal) × prédio 2 (trabalho).
-  // O snapshot guarda as duas visões; só muda o que a UI mostra.
+  // PR4.16 â€” ðŸ /ðŸ¢ do HUD: alterna prÃ©dio 1 (pessoal) Ã— prÃ©dio 2 (trabalho).
+  // O snapshot guarda as duas visÃµes; sÃ³ muda o que a UI mostra.
   overlayRoot.addEventListener('viewswitch', (e) => {
     viewMode = (e as CustomEvent<{ mode: 'personal' | 'work' }>).detail.mode;
     refreshBoxes();
@@ -1897,15 +2113,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     overlay.toast(t(viewMode === 'work' ? 'toast.viewWork' : 'toast.viewPersonal'));
   });
 
-  // PR4.16 — clicar no véu do muro reabre o login (fechar o modal não pode
-  // deixar a pessoa presa numa tela sem saída).
+  // PR4.16 â€” clicar no vÃ©u do muro reabre o login (fechar o modal nÃ£o pode
+  // deixar a pessoa presa numa tela sem saÃ­da).
   overlayRoot.addEventListener('authwallreopen', () => {
     if (loginWalled) void openUserProfileModal();
   });
   overlayRoot.addEventListener('buildingback', () => {
     overlay.hideBuildingBack();
     // #58 (mobile): esconde o badge de sprint; PR4.16: refreshBoxes recalcula
-    // a visão ativa (setBoxes + selectFloor + stats + 🏠/🏢).
+    // a visÃ£o ativa (setBoxes + selectFloor + stats + ðŸ /ðŸ¢).
     overlay.hideSprintBadge();
     refreshBoxes();
     buildingView.show(() => {
@@ -1913,7 +2129,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     });
   });
 
-  // PR4.15 — Seletor de Sprint do Taiga na caixa ativa ou pelo painel de caixas
+  // PR4.15 â€” Seletor de Sprint do Taiga na caixa ativa ou pelo painel de caixas
   overlayRoot.addEventListener('sprintpick', () => {
     const curId = world.getCurrentBoxId();
     void openSprintSelector(curId);
@@ -1923,7 +2139,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     void openSprintSelector(id);
   });
 
-  // TRON Light Cycles — Modo Game (imersivo no ambiente 3D do BumpTop + Ranking/Nickname para logados)
+  // TRON Light Cycles â€” Modo Game (imersivo no ambiente 3D do BumpTop + Ranking/Nickname para logados)
   let activeTronGame: { dispose: () => void } | null = null;
   let launchingTron = false;
   overlayRoot.addEventListener('gamemode', () => {
@@ -2060,7 +2276,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   });
 
   // =========================================================================
-  // PR27 / PR4.12 — Conta (login/cadastro) + Perfil unificado
+  // PR27 / PR4.12 â€” Conta (login/cadastro) + Perfil unificado
   // =========================================================================
   overlayRoot.addEventListener('authtoggle', () => {
     void openUserProfileModal();
@@ -2076,7 +2292,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         password: string;
         mode: 'in' | 'up';
       };
-      // Validação local (i18n imediato, sem roundtrip)
+      // ValidaÃ§Ã£o local (i18n imediato, sem roundtrip)
       const clean = email.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
         overlay.showAuthModal({ mode, email, error: t('toast.authBadEmail') });
@@ -2105,28 +2321,28 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       overlay.hideAuthModal();
       overlay.setAuthState(auth.current());
       overlay.toast(t('toast.authWelcome', { email: auth.current()!.email }));
-      // PR4.14/4.16 — saiu do muro: (re)monta o prédio e a cena da conta
+      // PR4.14/4.16 â€” saiu do muro: (re)monta o prÃ©dio e a cena da conta
       forceWall = false;
       void initUserBuilding();
     })();
   });
   overlayRoot.addEventListener('authsignout', () => {
-    // PR4.16 — mesmo caminho do "Sair do Sistema" do perfil: muro real
+    // PR4.16 â€” mesmo caminho do "Sair do Sistema" do perfil: muro real
     signOutReal();
     overlay.hideAuthModal();
     overlay.toast(t('toast.authBye'));
   });
-  // authclose: o modal já se esconde sozinho no overlay; nada a fazer aqui.
+  // authclose: o modal jÃ¡ se esconde sozinho no overlay; nada a fazer aqui.
 
   /**
-   * Login (aqui ou no resume abaixo): a NUVEM manda quando existe —
-   * restaura o snapshot da conta; conta vazia → sobe a cena local (1ª vez).
-   * Deslogar: mantém a cena local do browser (nada é apagado).
+   * Login (aqui ou no resume abaixo): a NUVEM manda quando existe â€”
+   * restaura o snapshot da conta; conta vazia â†’ sobe a cena local (1Âª vez).
+   * Deslogar: mantÃ©m a cena local do browser (nada Ã© apagado).
    */
   const onLogin = () => {
     void (async () => {
-      // PR4.16 — muro de pé (logout): o mundo em memória está zerado; nada
-      // sobe nem desce da nuvem senão o PUT apagaria a cena da conta.
+      // PR4.16 â€” muro de pÃ© (logout): o mundo em memÃ³ria estÃ¡ zerado; nada
+      // sobe nem desce da nuvem senÃ£o o PUT apagaria a cena da conta.
       if (persistLocked) return;
       if (document.querySelector('.note-rich-backdrop, .note-editor')) return;
       const remote = await auth.getRemoteScene();
@@ -2138,7 +2354,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
       } else {
         const snap = world.toSnapshot();
-        // Não sobrescrever a nuvem se a cena atual estiver vazia ou for apenas a cena demo padrão
+        // NÃ£o sobrescrever a nuvem se a cena atual estiver vazia ou for apenas a cena demo padrÃ£o
         if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return;
         const ok = await auth.putRemoteScene(snap);
         if (ok) overlay.toast(t('toast.cloudUploaded', { n: snap.objects.length }));
@@ -2149,13 +2365,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   auth.onChanged((session) => {
     if (session) onLogin();
   });
-  // Atualiza o badge de sessão (o carregamento inicial da cena já ocorre em initUserBuilding)
+  // Atualiza o badge de sessÃ£o (o carregamento inicial da cena jÃ¡ ocorre em initUserBuilding)
   void auth.getSession().then((s) => {
     overlay.setAuthState(s);
   });
 
   // Sync por snapshot (spec PR27): PUT com debounce e fila serializada para evitar
-  // que um PUT antigo sobrescreva uma edição mais recente.
+  // que um PUT antigo sobrescreva uma ediÃ§Ã£o mais recente.
   let cloudSyncInFlight = false;
   let cloudSyncQueued = false;
   const flushCloudSyncNow = async (): Promise<boolean> => {
@@ -2185,8 +2401,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
 
   const queueCloudSync = () => {
     if (!auth.current()) return;
-    if (persistLocked) return; // muro de pé: não subir snapshot zerado
-    if (cloudSyncTimer) return; // já há um PUT agendado — não resetar
+    if (persistLocked) return; // muro de pÃ©: nÃ£o subir snapshot zerado
+    if (cloudSyncTimer) return; // jÃ¡ hÃ¡ um PUT agendado â€” nÃ£o resetar
     cloudSyncTimer = window.setTimeout(() => {
       cloudSyncTimer = 0;
       void flushCloudSyncNow().then((ok) => {
@@ -2200,7 +2416,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   // A (resize por arraste): estado do gesto
   let resizeGesture: { startScale: number; center: { x: number; y: number; z: number }; dist0: number } | null = null;
 
-  // Handle de resize: callback do overlay — inicia listeners globais p/ move/up
+  // Handle de resize: callback do overlay â€” inicia listeners globais p/ move/up
   overlay.onResizeStart((e: PointerEvent) => {
     const bounds = world.getSelectionBounds();
     if (!bounds) return;
@@ -2244,14 +2460,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     e.stopPropagation();
   });
 
-  // PR11 — handle de rotação: clique reseta (reto), arrastar gira em Y
+  // PR11 â€” handle de rotaÃ§Ã£o: clique reseta (reto), arrastar gira em Y
   overlay.onRotateStart((e: PointerEvent) => {
     const ids = world.getSelectedIds();
     if (ids.length === 0) return;
     const id = ids[0];
     const obj = world.getObject(id);
     if (!obj) return;
-    // Clique simples (sem movimento) = reseta rotação para 0 (reto)
+    // Clique simples (sem movimento) = reseta rotaÃ§Ã£o para 0 (reto)
     const rot0 = obj.pose.rotation;
     const startScreen = { x: e.clientX, y: e.clientY };
     let moved = false;
@@ -2261,7 +2477,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       // Giro em torno do eixo Y proporcional ao movimento horizontal
       const angle = (dx * 0.01) % (Math.PI * 2);
       const q = { x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) };
-      // Aplica delta sobre a rotação inicial (quat = q * rot0)
+      // Aplica delta sobre a rotaÃ§Ã£o inicial (quat = q * rot0)
       const r = rot0;
       const next = {
         x: r.w * q.x + r.x * q.w + r.y * q.z - r.z * q.y,
@@ -2269,14 +2485,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         z: r.w * q.z + r.x * q.y - r.y * q.x + r.z * q.w,
         w: r.w * q.w - r.x * q.x - r.y * q.y - r.z * q.z,
       };
-      // rotateSelectionTo já marca o mundo como dirty
+      // rotateSelectionTo jÃ¡ marca o mundo como dirty
       world.rotateSelectionTo(id, next);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       if (!moved) {
-        // Clique parado → reseta rotação (reto)
+        // Clique parado â†’ reseta rotaÃ§Ã£o (reto)
         world.rotateSelectionTo(id, { x: 0, y: 0, z: 0, w: 1 });
         overlay.toast(t('toast.rotationReset'));
       }
@@ -2287,7 +2503,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     e.stopPropagation();
   });
 
-  // PR11 — barra deslizável de zoom: converte distância ↔ slider (funciona no prédio e na sala)
+  // PR11 â€” barra deslizÃ¡vel de zoom: converte distÃ¢ncia â†” slider (funciona no prÃ©dio e na sala)
   overlay.onZoomSlider((distance: number) => {
     if (buildingView.isVisible()) {
       const bDist = 25 + ((distance - 70) / 530) * 260;
@@ -2301,13 +2517,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     const mapped = 70 + ((bDist - 25) / 260) * 530;
     overlay.setZoomSliderValue(mapped);
   });
-  // Inicializa o slider com a distância do preset 1 (distance: 329)
+  // Inicializa o slider com a distÃ¢ncia do preset 1 (distance: 329)
   overlay.setZoomSliderValue(329);
   overlay.onPileCloseClick(() => {
     if (world.closeOpenPile()) overlay.toast(t('toast.pileClosed'));
   });
 
-  // Pile Widget Halo (P1): ações do anel de widgets da pilha
+  // Pile Widget Halo (P1): aÃ§Ãµes do anel de widgets da pilha
   overlay.onPileHaloAction((pileId, action) => {
     switch (action) {
       case 'grid':
@@ -2328,7 +2544,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
   });
 
-  // Ações de Scrub (P1 — Dwell & Scrub)
+  // AÃ§Ãµes de Scrub (P1 â€” Dwell & Scrub)
   overlay.onScrubItemSelect((pileId, itemId) => {
     world.selectScrubItem(pileId, itemId);
   });
@@ -2336,15 +2552,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     world.setScrubIndex(pileId, index);
   });
 
-  // Flush imediato de persistência: o rAF do loop morre com a aba oculta,
-  // então salvamos na hora em que ela esconde/recarrega (fecha a janela de perda
-  // de até 2 s do SAVE_INTERVAL — cobre notas, pose, pilhas e câmera).
-  // A PRIMEIRA falha de save vira toast: antes era só console.warn e o usuário
-  // só descobria a perda quando o F5 zerava a cena (bug do fallback idb-sqlite).
+  // Flush imediato de persistÃªncia: o rAF do loop morre com a aba oculta,
+  // entÃ£o salvamos na hora em que ela esconde/recarrega (fecha a janela de perda
+  // de atÃ© 2 s do SAVE_INTERVAL â€” cobre notas, pose, pilhas e cÃ¢mera).
+  // A PRIMEIRA falha de save vira toast: antes era sÃ³ console.warn e o usuÃ¡rio
+  // sÃ³ descobria a perda quando o F5 zerava a cena (bug do fallback idb-sqlite).
   let saveFailToastShown = false;
   const flushNow = () => {
-    // PR4.16 — muro de pé: NUNCA gravar o mundo zerado do logout por cima
-    // da cena salva do usuário (o dado continua no repo/nuvem, intacto).
+    // PR4.16 â€” muro de pÃ©: NUNCA gravar o mundo zerado do logout por cima
+    // da cena salva do usuÃ¡rio (o dado continua no repo/nuvem, intacto).
     if (persistLocked) return;
     repo
       .saveScene(world.toSnapshot())
@@ -2361,12 +2577,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (document.visibilityState === 'hidden') flushNow();
   };
 
-  // Main loop com flush de persistência + handle de resize + halo de pilha
+  // Main loop com flush de persistÃªncia + handle de resize + halo de pilha
   const loop = new MainLoop({
     world,
     onRender: () => {
       renderer.render();
-      // Atualiza handle de resize (A): projeta 8 cantos do bbox → AABB tela → canto sup-dir
+      // Atualiza handle de resize (A): projeta 8 cantos do bbox â†’ AABB tela â†’ canto sup-dir
       const bounds = world.getSelectionBounds();
       if (bounds && world.getSelectedIds().length > 0) {
         const { min, max } = bounds;
@@ -2394,7 +2610,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         }
         if (anyVisible) {
           overlay.setResizeHandle({ x: maxX, y: minY });
-          // PR11 — handle de rotação no canto oposto (inf-esq)
+          // PR11 â€” handle de rotaÃ§Ã£o no canto oposto (inf-esq)
           overlay.setRotateHandle({ x: minX, y: maxY });
         } else {
           overlay.setResizeHandle(null);
@@ -2405,11 +2621,11 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setRotateHandle(null);
       }
 
-      // Atualiza animação da arquitetura procedural TRON (paredes, salas, links de energia)
+      // Atualiza animaÃ§Ã£o da arquitetura procedural TRON (paredes, salas, links de energia)
       blueprint.sync(world);
       blueprint.tick(performance.now() * 0.001);
 
-      // PR9 — pilha aberta em grade: painel de vidro no piso + botão ✕
+      // PR9 â€” pilha aberta em grade: painel de vidro no piso + botÃ£o âœ•
       const aberta = world.getOpenGridPile();
       if (aberta) {
         renderer.setPilePanel({ x: aberta.center.x, z: aberta.center.z, hw: aberta.hw, hd: aberta.hd });
@@ -2424,7 +2640,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setPileCloseBtn(null);
       }
 
-      // Atualiza Pile Widget Halo (P1): projeta topo central da pilha → tela
+      // Atualiza Pile Widget Halo (P1): projeta topo central da pilha â†’ tela
       const haloState = world.getPileHaloState();      if (haloState) {
         const center = world.getPileCenter(haloState.pileId);
         if (center) {
@@ -2447,7 +2663,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setPileHalo(null);
       }
 
-      // Atualiza Dwell Ring (P1 — Dwell & Scrub): projeta centro da pilha → tela
+      // Atualiza Dwell Ring (P1 â€” Dwell & Scrub): projeta centro da pilha â†’ tela
       const dwellState = world.getDwellRingState();
       if (dwellState) {
         const center = world.getPileCenter(dwellState.pileId);
@@ -2470,7 +2686,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setDwellRing(null);
       }
 
-      // Atualiza Scrub Strip (P1 — Faixa de miniaturas do scrub): projeta centro da pilha → tela
+      // Atualiza Scrub Strip (P1 â€” Faixa de miniaturas do scrub): projeta centro da pilha â†’ tela
       const scrubState = world.getScrubStripState();
       if (scrubState) {
         const center = world.getPileCenter(scrubState.pileId);
@@ -2493,10 +2709,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         overlay.setScrubStrip(null);
       }
 
-      // PR18/PR20 — destaques da busca: um retângulo na BORDA da nota;
-      // o match atual ganha o estilo `.cur` (voar até ele é do world).
-      // O tamanho vem dos 8 cantos da caixa projetados na tela — o destaque
-      // "veste" a nota em qualquer ângulo de câmera (chão/parede).
+      // PR18/PR20 â€” destaques da busca: um retÃ¢ngulo na BORDA da nota;
+      // o match atual ganha o estilo `.cur` (voar atÃ© ele Ã© do world).
+      // O tamanho vem dos 8 cantos da caixa projetados na tela â€” o destaque
+      // "veste" a nota em qualquer Ã¢ngulo de cÃ¢mera (chÃ£o/parede).
       const searchState = world.getSearchState();
       if (searchState && searchState.ids.length > 0) {
         const markers: Array<{ id: string; x: number; y: number; w: number; h: number; cur: boolean }> = [];
@@ -2508,7 +2724,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           const s0 = renderer.projectToScreen(o.pose.position);
           if (!s0.visible) continue;
           const esc = o.scale > 0 ? o.scale : 1;
-          // 4 cantos da FACE DE CIMA da nota (+he.y) rotacionados pela pose →
+          // 4 cantos da FACE DE CIMA da nota (+he.y) rotacionados pela pose â†’
           // envelope na tela (a face de baixo, projetada em perspectiva,
           // deslocava o destaque para fora da nota)
           let minX = s0.x, maxX = s0.x, minY = s0.y, maxY = s0.y;
@@ -2551,7 +2767,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   });
   loop.start();
 
-  // Persistência (item A): salva ao esconder a aba e ao descarregar a página
+  // PersistÃªncia (item A): salva ao esconder a aba e ao descarregar a pÃ¡gina
   document.addEventListener('visibilitychange', onVisibilityFlush);
   window.addEventListener('pagehide', flushNow);
 
@@ -2566,10 +2782,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     });
   }, WATCH_MS);
 
-  // PR12 → alarme REAL do lembrete. O beep antigo era perdido: um AudioContext
+  // PR12 â†’ alarme REAL do lembrete. O beep antigo era perdido: um AudioContext
   // novo nascia "suspended" fora de gesture (autoplay policy) e o toast sumia em
-  // 2,6 s. Agora: bipes por ~12 s (param no 1º clique/tecla), banner fixo até
-  // dispensar e Notification do sistema (clássica ou via service worker da PWA).
+  // 2,6 s. Agora: bipes por ~12 s (param no 1Âº clique/tecla), banner fixo atÃ©
+  // dispensar e Notification do sistema (clÃ¡ssica ou via service worker da PWA).
   let alarmCtx: AudioContext | null = null;
   let alarmTimer: number | null = null;
 
@@ -2589,8 +2805,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
   };
 
-  // autoplay policy: áudio só toca após interação do usuário — destravamos o
-  // contexto em QUALQUER clique/tecla para o próximo bipe valer.
+  // autoplay policy: Ã¡udio sÃ³ toca apÃ³s interaÃ§Ã£o do usuÃ¡rio â€” destravamos o
+  // contexto em QUALQUER clique/tecla para o prÃ³ximo bipe valer.
   const unlockAudio = () => {
     if (alarmCtx?.state === 'suspended') void alarmCtx.resume().catch(() => {});
   };
@@ -2607,7 +2823,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
   const startAlarm = () => {
     stopAlarm();
     const ac = getAlarmCtx();
-    let left = 15; // 15 bipes × 800 ms ≈ 12 s de alarme
+    let left = 15; // 15 bipes Ã— 800 ms â‰ˆ 12 s de alarme
     const chirp = () => {
       if (!ac) return;
       try {
@@ -2629,7 +2845,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           osc.stop(t0 + off + 0.18);
         }
       } catch {
-        // sem áudio (ex.: headless) — o banner e a notificação ainda avisam
+        // sem Ã¡udio (ex.: headless) â€” o banner e a notificaÃ§Ã£o ainda avisam
       }
     };
     chirp();
@@ -2642,7 +2858,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       unlockAudio();
       chirp();
     }, 800);
-    // o usuário viu o aviso? o 1º clique/tecla encerra o alarme
+    // o usuÃ¡rio viu o aviso? o 1Âº clique/tecla encerra o alarme
     const halt = () => {
       stopAlarm();
       window.removeEventListener('pointerdown', halt);
@@ -2652,12 +2868,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     window.addEventListener('keydown', halt);
   };
 
-  /** Notificação do sistema: desktop usa a clássica; Android exige SW da PWA. */
+  /** NotificaÃ§Ã£o do sistema: desktop usa a clÃ¡ssica; Android exige SW da PWA. */
   const notifySystem = (title: string, body: string) => {
     try {
       if (!('Notification' in window)) return;
       if (Notification.permission === 'default') {
-        // nunca pediu → tenta agora (o banner cobre caso o usuário negue)
+        // nunca pediu â†’ tenta agora (o banner cobre caso o usuÃ¡rio negue)
         void Notification.requestPermission()
           .then((p) => {
             if (p === 'granted') notifySystem(title, body);
@@ -2669,13 +2885,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       try {
         new Notification(title, { body });
       } catch {
-        // Android lança aqui → mostra via service worker da PWA
+        // Android lanÃ§a aqui â†’ mostra via service worker da PWA
         void navigator.serviceWorker?.ready
           .then((reg) => reg.showNotification(title, { body, tag: 'bumptop-reminder' }))
           .catch(() => {});
       }
     } catch {
-      // sem Notification (contexto inseguro) — banner + som avisam
+      // sem Notification (contexto inseguro) â€” banner + som avisam
     }
   };
 
@@ -2698,7 +2914,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
   };
   checkReminders(); // checagem imediata no bootstrap (vencidos ao carregar)
-  const REMIND_MS = 5000; // era 10 s — 5 s de latência máxima no alarme
+  const REMIND_MS = 5000; // era 10 s â€” 5 s de latÃªncia mÃ¡xima no alarme
   const remitter = window.setInterval(checkReminders, REMIND_MS);
 
   return {
@@ -2750,16 +2966,16 @@ function isDemoSeedSnapshot(snap: ReturnType<World['toSnapshot']>): boolean {
   );
 }
 
-/** Cenário de demonstração: cards finos deitados na mesa com ícone e rótulo. */
+/** CenÃ¡rio de demonstraÃ§Ã£o: cards finos deitados na mesa com Ã­cone e rÃ³tulo. */
 function seedDemoScene(world: World): void {
   const colors = ['#4f9cff', '#ff6b6b', '#51cf66', '#ffd43b', '#cc5de8', '#ff922b'];
   const labels = ['relatorio.pdf', 'foto.jpg', 'notas.txt', 'planilha.xlsx', 'apresentacao.pptx', 'codigo.zip'];
   for (let i = 0; i < 6; i++) {
     const x = (i % 3) * 26 - 26;
     const z = Math.floor(i / 3) * 26 - 13;
-    // Fichas finas deitadas no chão (halfExtents.y = 0.6)
+    // Fichas finas deitadas no chÃ£o (halfExtents.y = 0.6)
     const id = world.addBox({ x, y: 0.8, z }, { x: 7, y: 0.6, z: 8.5 }, colors[i], labels[i]);
-    // Textura do card com ícone + nome impresso
+    // Textura do card com Ã­cone + nome impresso
     world.setObjectThumb(id, iconForExt(labels[i].split('.').pop() ?? '', labels[i]));
   }
   // Um empilhado p/ testar depois

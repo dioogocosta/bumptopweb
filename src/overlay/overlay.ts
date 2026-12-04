@@ -3029,8 +3029,10 @@ export class DomOverlay implements IOverlay {
       businessStatus?: 'triagem' | 'negociando' | 'fechada' | 'perdida' | 'arquivados';
       walls?: Array<{ id: string; x1: number; z1: number; x2: number; z2: number }>;
       rooms?: Array<{ id: string; name: string }>;
+      taigaProject?: string;
     };
     otherBoxes: Array<{ id: string; name: string }>;
+    taigaProjects?: Array<{ slug: string; name: string }>;
     onSaveMeta: (patch: {
       category: 'personal' | 'taiga' | 'negocio';
       clientName: string;
@@ -3038,6 +3040,7 @@ export class DomOverlay implements IOverlay {
       businessStatus: 'triagem' | 'negociando' | 'fechada' | 'perdida' | 'arquivados';
     }) => void;
     onApplyTemplate: (template: 'personal' | 'taiga' | 'negocio') => void;
+    onLoadTaigaBoard?: (projectSlug?: string) => Promise<void> | void;
     onRemoveWall: (wallId: string) => void;
     onRemoveRoom: (roomId: string) => void;
     onLinkToBox: (targetBoxId: string, label: string) => void;
@@ -3160,6 +3163,42 @@ export class DomOverlay implements IOverlay {
     );
 
     card.append(catLbl, catSel, clientLbl, clientIn, budgetLbl, budgetIn, statusLbl, statusSel, saveMetaBtn, tplLbl, tplRow);
+
+    if (spec.onLoadTaigaBoard && (spec.box.category === 'taiga' || spec.box.taigaProject || (spec.taigaProjects?.length ?? 0) > 0)) {
+      const taigaBox = document.createElement('div');
+      taigaBox.style.marginTop = '12px';
+      let projSel: HTMLSelectElement | null = null;
+      if (!spec.box.taigaProject && spec.taigaProjects && spec.taigaProjects.length > 0) {
+        const pLbl = document.createElement('label');
+        pLbl.className = 'tron-pick-label';
+        pLbl.textContent = 'Projeto do Taiga para importar';
+        projSel = document.createElement('select');
+        projSel.className = 'tron-nick-input';
+        for (const tp of spec.taigaProjects) {
+          const o = document.createElement('option');
+          o.value = tp.slug;
+          o.textContent = tp.name;
+          projSel.appendChild(o);
+        }
+        taigaBox.append(pLbl, projSel);
+      }
+      const loadTaigaBtn = document.createElement('button');
+      loadTaigaBtn.type = 'button';
+      loadTaigaBtn.className = 'tron-start-btn';
+      loadTaigaBtn.style.marginTop = '8px';
+      loadTaigaBtn.style.width = '100%';
+      loadTaigaBtn.textContent = `📥 ${t('menu.loadTaigaBoard')}`;
+      loadTaigaBtn.addEventListener('click', () => {
+        loadTaigaBtn.disabled = true;
+        loadTaigaBtn.textContent = '⏳ Carregando Taiga...';
+        void Promise.resolve(spec.onLoadTaigaBoard!(projSel?.value || spec.box.taigaProject)).finally(() => {
+          loadTaigaBtn.disabled = false;
+          cleanup();
+        });
+      });
+      taigaBox.appendChild(loadTaigaBtn);
+      card.appendChild(taigaBox);
+    }
 
     if (spec.otherBoxes.length > 0) {
       const linkLbl = document.createElement('div');
