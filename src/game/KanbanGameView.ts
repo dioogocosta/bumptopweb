@@ -7,6 +7,7 @@ import {
   buildLegoCharacterMesh,
   getKanbanCharacterScale,
   getKanbanCharacters,
+  mountKanbanCharacterPreview,
   type KanbanCharacterDef,
   type LegoRig,
 } from './kanbanCharacters';
@@ -238,6 +239,7 @@ export class KanbanGameView {
   private lastTime = 0;
 
   private hudEl: HTMLDivElement;
+  private charBadgeEl!: HTMLDivElement;
   private timerEl!: HTMLSpanElement;
   private scoreEl!: HTMLSpanElement;
   private progressEl!: HTMLSpanElement;
@@ -245,6 +247,7 @@ export class KanbanGameView {
   private toastEl!: HTMLDivElement;
   private toastTimer = 0;
   private victoryOverlayEl: HTMLDivElement | null = null;
+  private pickerOverlayEl: HTMLDivElement | null = null;
 
   private audioCtx: AudioContext | null = null;
 
@@ -527,10 +530,10 @@ export class KanbanGameView {
       'pointer-events:auto',
     ].join(';');
 
-    const charBadge = document.createElement('div');
-    charBadge.style.cssText = 'font-weight:700;color:#38bdf8;font-size:14px;';
-    charBadge.textContent = `🧱 ${this.characterDef.name}`;
-    topBar.appendChild(charBadge);
+    this.charBadgeEl = document.createElement('div');
+    this.charBadgeEl.style.cssText = 'font-weight:700;color:#38bdf8;font-size:14px;';
+    this.charBadgeEl.textContent = `🧱 ${this.characterDef.name}`;
+    topBar.appendChild(this.charBadgeEl);
 
     this.timerEl = document.createElement('span');
     this.timerEl.style.cssText = 'font-variant-numeric:tabular-nums;font-weight:700;font-size:15px;';
@@ -572,7 +575,7 @@ export class KanbanGameView {
       'font-weight:600',
       'cursor:pointer',
     ].join(';');
-    restartBtn.onclick = () => this.resetGame();
+    restartBtn.onclick = () => this.openCharacterPickerForRestart();
     topBar.appendChild(restartBtn);
 
     const exitBtn = document.createElement('button');
@@ -956,7 +959,7 @@ export class KanbanGameView {
     retryBtn.textContent = '🔄 Começar Nova Partida';
     retryBtn.style.cssText =
       'padding:10px 18px;border-radius:10px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;';
-    retryBtn.onclick = () => this.resetGame();
+    retryBtn.onclick = () => this.openCharacterPickerForRestart();
 
     const exitBtn = document.createElement('button');
     exitBtn.textContent = 'Sair';
@@ -986,6 +989,146 @@ export class KanbanGameView {
     overlay.appendChild(card);
     this.hudEl.appendChild(overlay);
     this.victoryOverlayEl = overlay;
+  }
+
+  private openCharacterPickerForRestart(): void {
+    if (this.pickerOverlayEl) {
+      this.pickerOverlayEl.remove();
+      this.pickerOverlayEl = null;
+    }
+
+    const overlay = document.createElement('div');
+    overlay.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'background:rgba(4,9,20,0.86)',
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
+      'z-index:1350',
+      'pointer-events:auto',
+    ].join(';');
+
+    const modal = document.createElement('div');
+    modal.style.cssText = [
+      'background:#0f172a',
+      'border:1px solid #38bdf8',
+      'border-radius:16px',
+      'padding:20px 24px',
+      'width:92vw',
+      'max-width:640px',
+      'color:#f8fafc',
+      'box-shadow:0 20px 60px rgba(0,0,0,0.65)',
+    ].join(';');
+
+    const title = document.createElement('h3');
+    title.style.cssText = 'margin:0 0 12px;color:#38bdf8;font-size:18px;';
+    title.textContent = '🧱 Escolha o Personagem para a Nova Partida';
+    modal.appendChild(title);
+
+    const split = document.createElement('div');
+    split.style.cssText = 'display:flex;gap:14px;align-items:stretch;flex-wrap:wrap;';
+
+    const grid = document.createElement('div');
+    grid.style.cssText =
+      'flex:1 1 280px;display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:7px;max-height:260px;overflow-y:auto;padding:4px 2px;';
+
+    const previewBox = document.createElement('div');
+    previewBox.style.cssText =
+      'flex:0 0 210px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:10px;border-radius:12px;background:radial-gradient(circle at 50% 35%,rgba(14,165,233,0.18),rgba(9,13,26,0.92));border:1px solid rgba(56,189,248,0.35);margin:0 auto;';
+    const previewCanvas = document.createElement('div');
+    previewCanvas.style.cssText = 'width:190px;height:210px;';
+    const previewName = document.createElement('div');
+    previewName.style.cssText = 'font-weight:700;font-size:14px;color:#38bdf8;text-align:center;';
+    const previewTip = document.createElement('div');
+    previewTip.style.cssText = 'font-size:10px;color:#64748b;text-align:center;';
+    previewTip.textContent = '🖱️ Arraste para girar 360°';
+    previewBox.append(previewCanvas, previewName, previewTip);
+
+    split.append(grid, previewBox);
+    modal.appendChild(split);
+
+    let chosenId = this.characterDef.id;
+    const chars = getKanbanCharacters();
+    const previewCtrl = mountKanbanCharacterPreview(previewCanvas, chosenId);
+    previewName.textContent = this.characterDef.name;
+
+    const btnMap = new Map<string, HTMLButtonElement>();
+    chars.forEach((ch) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btnMap.set(ch.id, btn);
+      const isSel = ch.id === chosenId;
+      btn.style.cssText = [
+        'display:flex',
+        'flex-direction:column',
+        'align-items:flex-start',
+        'gap:2px',
+        'padding:7px 9px',
+        'border-radius:9px',
+        `border:1.5px solid ${isSel ? '#38bdf8' : 'rgba(148,163,184,0.25)'}`,
+        `background:${isSel ? 'rgba(56,189,248,0.18)' : 'rgba(15,23,42,0.75)'}`,
+        'color:#f8fafc',
+        'text-align:left',
+        'cursor:pointer',
+      ].join(';');
+      btn.innerHTML =
+        `<strong style="font-size:12px;">${ch.name}</strong>` +
+        `<span style="font-size:10px;color:#94a3b8;line-height:1.2;">${ch.roleHint}</span>`;
+      btn.addEventListener('click', () => {
+        chosenId = ch.id;
+        for (const [id, b] of btnMap.entries()) {
+          const active = id === chosenId;
+          b.style.borderColor = active ? '#38bdf8' : 'rgba(148,163,184,0.25)';
+          b.style.background = active ? 'rgba(56,189,248,0.18)' : 'rgba(15,23,42,0.75)';
+        }
+        previewCtrl.setCharacter(ch.id);
+        previewName.textContent = ch.name;
+      });
+      grid.appendChild(btn);
+    });
+
+    const closePicker = () => {
+      previewCtrl.dispose();
+      overlay.remove();
+      this.pickerOverlayEl = null;
+    };
+
+    const footer = document.createElement('div');
+    footer.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:14px;';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = 'Cancelar';
+    cancelBtn.style.cssText =
+      'padding:9px 16px;border-radius:9px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;font-weight:600;cursor:pointer;';
+    cancelBtn.onclick = closePicker;
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.textContent = '▶ Começar Partida';
+    confirmBtn.style.cssText =
+      'padding:9px 18px;border-radius:9px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;';
+    confirmBtn.onclick = () => {
+      closePicker();
+      this.switchCharacter(chosenId);
+      this.resetGame();
+    };
+
+    footer.append(cancelBtn, confirmBtn);
+    modal.appendChild(footer);
+    overlay.appendChild(modal);
+    this.hudEl.appendChild(overlay);
+    this.pickerOverlayEl = overlay;
+  }
+
+  private switchCharacter(charId: string): void {
+    const allChars = getKanbanCharacters();
+    const nextDef = allChars.find((c) => c.id === charId) ?? allChars[0];
+    this.characterDef = nextDef;
+    this.charBadgeEl.textContent = `🧱 ${this.characterDef.name}`;
+    this.gameGroup.remove(this.rig.root);
+    this.rig = buildLegoCharacterMesh(this.characterDef);
+    this.rig.root.scale.setScalar(getKanbanCharacterScale());
+    this.rig.root.position.set(this.playerX, 0, this.playerZ);
+    this.gameGroup.add(this.rig.root);
   }
 
   private resetGame(): void {
