@@ -4265,7 +4265,7 @@ export class DomOverlay implements IOverlay {
     title.textContent = '⚙️ Configuração Root — Personagens FNDE';
     const sub = document.createElement('p');
     sub.className = 'tron-grid-sub';
-    sub.textContent = 'Defina os nomes dos 14 personagens 3D da equipe e salve.';
+    sub.textContent = 'Defina os nomes e o tamanho dos 16 personagens 3D da equipe e salve.';
     titleWrap.append(title, sub);
 
     const closeBtn = document.createElement('button');
