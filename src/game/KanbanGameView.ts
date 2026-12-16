@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { ThreeRenderer } from '@render/three/threeRenderer';
 import type { World } from '@core/world';
+import type { SceneSnapshot } from '@core/model/types';
 import {
   buildLegoCharacterMesh,
+  getKanbanCharacterScale,
   getKanbanCharacters,
   type KanbanCharacterDef,
   type LegoRig,
@@ -195,12 +197,15 @@ function makeTextTexture(
 export class KanbanGameView {
   private host: KanbanGameHost;
   private scene: THREE.Scene;
+  private preGameSnapshot: SceneSnapshot;
   private gameGroup = new THREE.Group();
   private characterDef: KanbanCharacterDef & { name: string };
   private rig: LegoRig;
 
   private playerX = 0;
   private playerZ = 4.5;
+  private playerVx = 0;
+  private playerVz = 0;
   private playerYaw = Math.PI;
   private walkPhase = 0;
   private jumpOffset = 0;
@@ -242,6 +247,28 @@ export class KanbanGameView {
     this.host = host;
     this.scene = host.renderer.getScene();
 
+    // Salva e limpa o mundo 3D de fundo (como no TRON) para evitar lag de renderização e física
+    this.preGameSnapshot = this.host.world.toSnapshot();
+    const initialWorldObjs = this.host.world.listObjects();
+
+    this.host.world.loadSnapshot({
+      ...this.preGameSnapshot,
+      objects: [],
+      piles: {},
+      boxes: [
+        {
+          id: 'kanban-arena',
+          name: 'Kanban Arena',
+          type: 'comum',
+          pos: { x: 0, z: 0 },
+          halfSize: 40,
+          wallHeight: 10,
+          wallThickness: 2,
+        },
+      ],
+      currentBoxId: 'kanban-arena',
+    });
+
     const allChars = getKanbanCharacters();
     this.characterDef =
       allChars.find((c) => c.id === host.characterId) ?? allChars[0];
@@ -252,11 +279,12 @@ export class KanbanGameView {
     this.buildArena();
 
     this.rig = buildLegoCharacterMesh(this.characterDef);
+    this.rig.root.scale.setScalar(getKanbanCharacterScale());
     this.spawnPlayerRandomly();
     this.rig.root.position.set(this.playerX, 0, this.playerZ);
     this.gameGroup.add(this.rig.root);
 
-    this.spawnCardsFromWorldOrSample();
+    this.spawnCardsFromWorldOrSample(initialWorldObjs);
 
     this.hudEl = this.createHud();
     this.host.parent.appendChild(this.hudEl);
@@ -287,12 +315,10 @@ export class KanbanGameView {
   }
 
   private buildArena(): void {
-    // Dark TRON floor
+    // Dark TRON floor (MeshBasicMaterial evita recompilação de shaders)
     const floorGeo = new THREE.PlaneGeometry(ARENA_HALF_W * 2 + 2, ARENA_HALF_D * 2 + 2);
-    const floorMat = new THREE.MeshStandardMaterial({
+    const floorMat = new THREE.MeshBasicMaterial({
       color: 0x070d1a,
-      roughness: 0.7,
-      metalness: 0.3,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -381,17 +407,11 @@ export class KanbanGameView {
     spawnBanner.rotation.x = -Math.PI / 2;
     spawnBanner.position.set(0, 0.02, -0.6);
     this.gameGroup.add(spawnBanner);
-
-    // Extra lighting for LEGO characters
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 1.1);
-    this.gameGroup.add(hemi);
-    const dir = new THREE.DirectionalLight(0xffffff, 1.0);
-    dir.position.set(8, 16, 10);
-    this.gameGroup.add(dir);
   }
 
-  private spawnCardsFromWorldOrSample(): void {
-    const worldObjs = this.host.world.listObjects();
+  private spawnCardsFromWorldOrSample(
+    worldObjs: ReturnType<World['listObjects']>,
+  ): void {
     const items: Array<{ refTag: string; title: string; status: KanbanStatusKey }> = [];
 
     for (const obj of worldObjs) {
@@ -424,10 +444,8 @@ export class KanbanGameView {
 
       const cardGroup = new THREE.Group();
       const bodyGeo = new THREE.BoxGeometry(2.5, 0.24, 1.55);
-      const bodyMat = new THREE.MeshStandardMaterial({
+      const bodyMat = new THREE.MeshBasicMaterial({
         color: 0x0f172a,
-        roughness: 0.4,
-        metalness: 0.25,
       });
       const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
       bodyMesh.position.y = 0.12;
@@ -652,6 +670,15 @@ export class KanbanGameView {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    if (
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
+    this.keys.add(e.code);
     this.keys.add(e.key.toLowerCase());
     if (e.key === 'Escape') {
       this.host.onExit();
@@ -659,6 +686,7 @@ export class KanbanGameView {
   }
 
   private handleKeyUp(e: KeyboardEvent): void {
+    this.keys.delete(e.code);
     this.keys.delete(e.key.toLowerCase());
   }
 
@@ -918,31 +946,42 @@ export class KanbanGameView {
       }
     }
 
-    // Keyboard & touch movement
+    // Keyboard & touch movement com aceleração suave (60fps fluido)
     let moveX = this.touchMove.x;
     let moveZ = this.touchMove.z;
-    if (this.keys.has('w') || this.keys.has('arrowup')) moveZ -= 1;
-    if (this.keys.has('s') || this.keys.has('arrowdown')) moveZ += 1;
-    if (this.keys.has('a') || this.keys.has('arrowleft')) moveX -= 1;
-    if (this.keys.has('d') || this.keys.has('arrowright')) moveX += 1;
+    if (this.keys.has('KeyW') || this.keys.has('w') || this.keys.has('ArrowUp') || this.keys.has('arrowup')) moveZ -= 1;
+    if (this.keys.has('KeyS') || this.keys.has('s') || this.keys.has('ArrowDown') || this.keys.has('arrowdown')) moveZ += 1;
+    if (this.keys.has('KeyA') || this.keys.has('a') || this.keys.has('ArrowLeft') || this.keys.has('arrowleft')) moveX -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('d') || this.keys.has('ArrowRight') || this.keys.has('arrowright')) moveX += 1;
 
     const mag = Math.hypot(moveX, moveZ);
-    if (mag > 0.01 && !this.finished) {
-      const speed = 7.5;
+    const maxSpeed = 8.5;
+    const targetVx = mag > 0.01 && !this.finished ? (moveX / mag) * maxSpeed : 0;
+    const targetVz = mag > 0.01 && !this.finished ? (moveZ / mag) * maxSpeed : 0;
+    const blend = Math.min(1, dt * 16);
+    this.playerVx += (targetVx - this.playerVx) * blend;
+    this.playerVz += (targetVz - this.playerVz) * blend;
+
+    const velMag = Math.hypot(this.playerVx, this.playerVz);
+    if (velMag > 0.08 && !this.finished) {
       this.playerX = THREE.MathUtils.clamp(
-        this.playerX + (moveX / mag) * speed * dt,
+        this.playerX + this.playerVx * dt,
         -ARENA_HALF_W + 0.8,
         ARENA_HALF_W - 0.8,
       );
       this.playerZ = THREE.MathUtils.clamp(
-        this.playerZ + (moveZ / mag) * speed * dt,
+        this.playerZ + this.playerVz * dt,
         -ARENA_HALF_D + 0.8,
         ARENA_HALF_D - 0.8,
       );
-      this.playerYaw = Math.atan2(moveX, moveZ);
-      this.walkPhase += dt * 11;
+      const targetYaw = Math.atan2(this.playerVx, this.playerVz);
+      let diff = targetYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerYaw += diff * Math.min(1, dt * 14);
+      this.walkPhase += dt * (velMag * 1.6);
     } else {
-      this.walkPhase *= 0.85;
+      this.walkPhase *= 0.82;
     }
 
     // Jump physics
@@ -1001,6 +1040,7 @@ export class KanbanGameView {
       }
     }
 
+    this.host.renderer.render();
     this.rafId = requestAnimationFrame(this.loop);
   };
 
@@ -1015,6 +1055,7 @@ export class KanbanGameView {
     this.hudEl.remove();
     this.scene.remove(this.gameGroup);
     this.host.renderer.setCameraOverride(null);
+    this.host.world.loadSnapshot(this.preGameSnapshot);
     if (this.audioCtx) {
       void this.audioCtx.close();
       this.audioCtx = null;

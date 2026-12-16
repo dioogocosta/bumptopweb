@@ -419,3 +419,27 @@ function buildLegoProp(prop: LegoPropType): THREE.Group {
   }
   return g;
 }
+
+const KANBAN_SCALE_KEY = 'bumptop_kanban_char_scale';
+export const DEFAULT_KANBAN_CHAR_SCALE = 0.42;
+
+export function getKanbanCharacterScale(): number {
+  try {
+    const raw = localStorage.getItem(KANBAN_SCALE_KEY);
+    if (!raw) return DEFAULT_KANBAN_CHAR_SCALE;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return DEFAULT_KANBAN_CHAR_SCALE;
+    return Math.min(1.2, Math.max(0.2, n));
+  } catch {
+    return DEFAULT_KANBAN_CHAR_SCALE;
+  }
+}
+
+export function saveKanbanCharacterScale(scale: number): void {
+  try {
+    const clamped = Math.min(1.2, Math.max(0.2, scale));
+    localStorage.setItem(KANBAN_SCALE_KEY, String(clamped));
+  } catch {
+    // ignore storage errors
+  }
+}

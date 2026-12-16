@@ -4,7 +4,12 @@
  * Usa DOM direto p/ M0; pode migrar p/ Preact quando a UI crescer.
  */
 import { t } from '@core/i18n/i18n';
-import { getKanbanCharacters, saveKanbanCharacterNames } from '../game/kanbanCharacters';
+import {
+  getKanbanCharacterScale,
+  getKanbanCharacters,
+  saveKanbanCharacterNames,
+  saveKanbanCharacterScale,
+} from '../game/kanbanCharacters';
 import { THEMES } from '@core/theme/theme';
 import { NOTE_COLORS, computeReminder, noteTextToHtml } from '@core/util/notes';
 import {
@@ -2717,7 +2722,33 @@ export class DomOverlay implements IOverlay {
         });
         hBody.appendChild(summary);
 
-        const list = document.createElement('div');
+        const scaleWrap = document.createElement('div');
+    scaleWrap.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.28);';
+    const scaleLbl = document.createElement('label');
+    scaleLbl.style.cssText = 'font-size:12px;font-weight:600;color:#e2e8f0;';
+    scaleLbl.textContent = 'Tamanho dos Personagens (Escala 3D)';
+    const scaleRight = document.createElement('div');
+    scaleRight.style.cssText = 'display:flex;align-items:center;gap:10px;';
+    const scaleInput = document.createElement('input');
+    scaleInput.type = 'range';
+    scaleInput.min = '0.20';
+    scaleInput.max = '1.10';
+    scaleInput.step = '0.02';
+    scaleInput.value = String(getKanbanCharacterScale());
+    scaleInput.style.cursor = 'pointer';
+    const scaleVal = document.createElement('span');
+    scaleVal.style.cssText =
+      'min-width:44px;text-align:right;font-weight:700;font-size:12px;color:#38bdf8;font-variant-numeric:tabular-nums;';
+    scaleVal.textContent = `${Number(scaleInput.value).toFixed(2)}x`;
+    scaleInput.addEventListener('input', () => {
+      scaleVal.textContent = `${Number(scaleInput.value).toFixed(2)}x`;
+    });
+    scaleRight.append(scaleInput, scaleVal);
+    scaleWrap.append(scaleLbl, scaleRight);
+    card.appendChild(scaleWrap);
+
+    const list = document.createElement('div');
         list.className = 'tron-ranking-table';
         for (const h of data.history.slice(0, 10)) {
           const row = document.createElement('div');
@@ -3429,6 +3460,32 @@ export class DomOverlay implements IOverlay {
     card.appendChild(header);
 
     // List
+    const scaleWrap = document.createElement('div');
+    scaleWrap.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.28);';
+    const scaleLbl = document.createElement('label');
+    scaleLbl.style.cssText = 'font-size:12px;font-weight:600;color:#e2e8f0;';
+    scaleLbl.textContent = 'Tamanho dos Personagens (Escala 3D)';
+    const scaleRight = document.createElement('div');
+    scaleRight.style.cssText = 'display:flex;align-items:center;gap:10px;';
+    const scaleInput = document.createElement('input');
+    scaleInput.type = 'range';
+    scaleInput.min = '0.20';
+    scaleInput.max = '1.10';
+    scaleInput.step = '0.02';
+    scaleInput.value = String(getKanbanCharacterScale());
+    scaleInput.style.cursor = 'pointer';
+    const scaleVal = document.createElement('span');
+    scaleVal.style.cssText =
+      'min-width:44px;text-align:right;font-weight:700;font-size:12px;color:#38bdf8;font-variant-numeric:tabular-nums;';
+    scaleVal.textContent = `${Number(scaleInput.value).toFixed(2)}x`;
+    scaleInput.addEventListener('input', () => {
+      scaleVal.textContent = `${Number(scaleInput.value).toFixed(2)}x`;
+    });
+    scaleRight.append(scaleInput, scaleVal);
+    scaleWrap.append(scaleLbl, scaleRight);
+    card.appendChild(scaleWrap);
+
     const list = document.createElement('div');
     list.className = 'sprint-picker-list';
 
@@ -4219,6 +4276,32 @@ export class DomOverlay implements IOverlay {
     header.append(titleWrap, closeBtn);
     card.appendChild(header);
 
+    const scaleWrap = document.createElement('div');
+    scaleWrap.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.28);';
+    const scaleLbl = document.createElement('label');
+    scaleLbl.style.cssText = 'font-size:12px;font-weight:600;color:#e2e8f0;';
+    scaleLbl.textContent = 'Tamanho dos Personagens (Escala 3D)';
+    const scaleRight = document.createElement('div');
+    scaleRight.style.cssText = 'display:flex;align-items:center;gap:10px;';
+    const scaleInput = document.createElement('input');
+    scaleInput.type = 'range';
+    scaleInput.min = '0.20';
+    scaleInput.max = '1.10';
+    scaleInput.step = '0.02';
+    scaleInput.value = String(getKanbanCharacterScale());
+    scaleInput.style.cursor = 'pointer';
+    const scaleVal = document.createElement('span');
+    scaleVal.style.cssText =
+      'min-width:44px;text-align:right;font-weight:700;font-size:12px;color:#38bdf8;font-variant-numeric:tabular-nums;';
+    scaleVal.textContent = `${Number(scaleInput.value).toFixed(2)}x`;
+    scaleInput.addEventListener('input', () => {
+      scaleVal.textContent = `${Number(scaleInput.value).toFixed(2)}x`;
+    });
+    scaleRight.append(scaleInput, scaleVal);
+    scaleWrap.append(scaleLbl, scaleRight);
+    card.appendChild(scaleWrap);
+
     const list = document.createElement('div');
     list.style.cssText =
       'display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:360px;overflow-y:auto;margin:12px 0;padding:4px 2px;';
@@ -4256,7 +4339,8 @@ export class DomOverlay implements IOverlay {
         if (val) map[id] = val;
       }
       saveKanbanCharacterNames(map);
-      this.toast('Nomes dos personagens salvos!');
+      saveKanbanCharacterScale(Number(scaleInput.value));
+      this.toast('Configurações dos personagens salvas!');
       cleanup();
       onSaved?.();
     });
