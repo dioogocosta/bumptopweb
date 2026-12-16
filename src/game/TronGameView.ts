@@ -234,12 +234,41 @@ export class TronGameView {
       audio.muted = this.bgmMuted;
       this.bgmAudio = audio;
       this.syncAudioUi();
-      void audio.play().catch(() => {
-        // Fallback caso o navegador exija interação adicional
-      });
+      const tryPlay = () => {
+        if (!this.bgmAudio || this.disposed) return;
+        if (!this.bgmAudio.paused) return;
+        void this.bgmAudio.play().catch(() => {
+          const unlock = () => {
+            window.removeEventListener('keydown', unlock);
+            window.removeEventListener('pointerdown', unlock);
+            if (this.bgmAudio && !this.disposed && this.engine.status === 'playing' && this.bgmAudio.paused) {
+              void this.bgmAudio.play().catch(() => {});
+            }
+          };
+          window.addEventListener('keydown', unlock, { once: true });
+          window.addEventListener('pointerdown', unlock, { once: true });
+        });
+      };
+      tryPlay();
     } catch {
       // Sem suporte a Audio (ex.: ambiente headless)
     }
+  }
+
+  private ensureBgmPlaying(fromStart = false): void {
+    if (!this.bgmAudio || this.disposed) return;
+    if (fromStart) {
+      this.bgmAudio.currentTime = 0;
+    }
+    if (this.bgmAudio.paused) {
+      void this.bgmAudio.play().catch(() => {});
+    }
+  }
+
+  private stopBgm(): void {
+    if (!this.bgmAudio) return;
+    this.bgmAudio.pause();
+    this.bgmAudio.currentTime = 0;
   }
 
   private syncAudioUi(): void {
@@ -687,10 +716,7 @@ export class TronGameView {
     this.statusRankingEl.style.display = 'none';
     this.statusOverlay.style.display = 'none';
     this.updateHud();
-    if (this.bgmAudio) {
-      this.bgmAudio.currentTime = 0;
-      void this.bgmAudio.play().catch(() => {});
-    }
+    this.ensureBgmPlaying(true);
     this.playSynthTone(520, 0.1, 'sawtooth');
   }
 
@@ -722,6 +748,7 @@ export class TronGameView {
       });
       return;
     }
+    let shouldRestartBgm = false;
     if (this.engine.mode === 'solo') {
       if (this.engine.status === 'won') {
         this.engine.level += 1;
@@ -729,14 +756,10 @@ export class TronGameView {
       } else {
         this.engine.level = 1;
         this.engine.score = 0;
-        if (this.bgmAudio) {
-          this.bgmAudio.currentTime = 0;
-        }
+        shouldRestartBgm = true;
       }
     }
-    if (this.bgmAudio && this.bgmAudio.paused) {
-      void this.bgmAudio.play().catch(() => {});
-    }
+    this.ensureBgmPlaying(shouldRestartBgm);
     this.clearArenaVisuals();
     this.engine.resetRound();
     this.syncVisualsFromEngine();
@@ -744,10 +767,7 @@ export class TronGameView {
     this.statusRankingEl.style.display = 'none';
     this.statusOverlay.style.display = 'none';
     this.updateHud();
-    if (this.bgmAudio) {
-      this.bgmAudio.currentTime = 0;
-      void this.bgmAudio.play().catch(() => {});
-    }
+    this.ensureBgmPlaying(true);
     this.playSynthTone(520, 0.1, 'sawtooth');
   }
 
@@ -1121,6 +1141,10 @@ export class TronGameView {
     }
 
     const won = this.engine.status === 'won';
+    if (!won) {
+      // Ao finalizar a partida (derrota), para a música
+      this.stopBgm();
+    }
     this.maxLevelReached = Math.max(this.maxLevelReached, this.engine.level);
     this.statusTitleEl.textContent = won ? t('ui.tron.wonTitle') : t('ui.tron.lostTitle');
     this.statusTitleEl.style.color = won ? '#4ade80' : '#ff2a55';
