@@ -301,6 +301,7 @@ export class KanbanGameView {
   private lobbyVoiceBtn: HTMLButtonElement | null = null;
   private scoreboardEl: HTMLDivElement | null = null;
   private micBtn: HTMLButtonElement | null = null;
+  private mobileActionBtn: HTMLButtonElement | null = null;
 
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
@@ -711,7 +712,7 @@ export class KanbanGameView {
       }
       this.carriedCard = null;
       this.draggedCard = null;
-      this.actionBtn.textContent = '✋ Pegar (Espaço)';
+      this.setActionBtnLabel(false);
       this.elapsedSeconds = 0;
       this.score = 0;
       this.placedCount = 0;
@@ -809,7 +810,7 @@ export class KanbanGameView {
           localCard.bounceTimer = 0.5;
           if (this.carriedCard?.id === localCard.id) {
             this.carriedCard = null;
-            this.actionBtn.textContent = '✋ Pegar (Espaço)';
+            this.setActionBtnLabel(false);
           }
           if (this.draggedCard?.id === localCard.id) {
             this.draggedCard = null;
@@ -1057,22 +1058,22 @@ export class KanbanGameView {
       this.scoreboardEl = scoreboard;
     }
 
-    // Controls hint
-    const hint = document.createElement('div');
-    hint.style.cssText = [
-      'position:absolute',
-      isNarrow ? 'bottom:16px;right:14px;left:auto;transform:none;max-width:52vw;' : 'bottom:14px;left:50%;transform:translateX(-50%);',
-      'padding:7px 12px',
-      'background:rgba(7,13,26,0.82)',
-      'border:1px solid rgba(56,189,248,0.28)',
-      'border-radius:10px',
-      `font-size:${isNarrow ? '11px' : '12px'}`,
-      'color:#94a3b8',
-    ].join(';');
-    hint.textContent = isNarrow
-      ? 'Andar: setas • Pegar/Soltar: botão ✋ (câmera segue o boneco)'
-      : 'Mover: WASD ou Setas • Pegar / Soltar card: Espaço (ou clique e arraste com o mouse)';
-    hud.appendChild(hint);
+    // Controls hint (apenas desktop — no mobile fica livre para o botão de pegar/soltar)
+    if (!isNarrow) {
+      const hint = document.createElement('div');
+      hint.style.cssText = [
+        'position:absolute',
+        'bottom:14px;left:50%;transform:translateX(-50%)',
+        'padding:7px 12px',
+        'background:rgba(7,13,26,0.82)',
+        'border:1px solid rgba(56,189,248,0.28)',
+        'border-radius:10px',
+        'font-size:12px',
+        'color:#94a3b8',
+      ].join(';');
+      hint.textContent = 'Mover: WASD ou Setas • Pegar / Soltar card: Espaço (ou clique e arraste com o mouse)';
+      hud.appendChild(hint);
+    }
 
     // Toast
     this.toastEl = document.createElement('div');
@@ -1093,62 +1094,143 @@ export class KanbanGameView {
     ].join(';');
     hud.appendChild(this.toastEl);
 
-    // Touch D-Pad for mobile/tablet
-    const dpadSize = isNarrow ? 46 : 40;
-    const dpad = document.createElement('div');
-    dpad.style.cssText = [
+    // Joystick Analógico Virtual (semitransparente, 360° fluido)
+    const joySize = isNarrow ? 124 : 104;
+    const knobSize = isNarrow ? 50 : 42;
+    const maxRadius = (joySize - knobSize) / 2;
+    const joyBase = document.createElement('div');
+    joyBase.style.cssText = [
       'position:absolute',
-      isNarrow ? 'bottom:16px' : 'bottom:54px',
-      'left:14px',
-      'display:grid',
-      `grid-template-columns:repeat(3,${dpadSize}px)`,
-      `grid-template-rows:repeat(3,${dpadSize}px)`,
-      'gap:5px',
+      isNarrow ? 'bottom:18px' : 'bottom:48px',
+      'left:16px',
+      `width:${joySize}px`,
+      `height:${joySize}px`,
+      'border-radius:50%',
+      'border:2px solid rgba(56,189,248,0.45)',
+      'background:rgba(15,23,42,0.34)',
+      'backdrop-filter:blur(4px)',
+      'box-shadow:inset 0 0 18px rgba(56,189,248,0.14)',
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
       'pointer-events:auto',
       'touch-action:none',
       'user-select:none',
+      'opacity:0.72',
+      'transition:opacity 0.15s',
     ].join(';');
-    const mkPadBtn = (label: string, dx: number, dz: number) => {
-      const btn = document.createElement('button');
-      btn.textContent = label;
-      btn.style.cssText = [
-        'border-radius:10px',
-        'border:1px solid rgba(56,189,248,0.45)',
-        'background:rgba(15,23,42,0.82)',
-        'color:#e2e8f0',
-        'font-weight:700',
-        'font-size:16px',
+
+    const joyKnob = document.createElement('div');
+    joyKnob.style.cssText = [
+      `width:${knobSize}px`,
+      `height:${knobSize}px`,
+      'border-radius:50%',
+      'background:radial-gradient(circle at 35% 35%,rgba(125,211,252,0.85),rgba(14,165,233,0.55))',
+      'border:2px solid rgba(186,230,253,0.8)',
+      'box-shadow:0 4px 14px rgba(14,165,233,0.35)',
+      'pointer-events:none',
+      'transform:translate(0px, 0px)',
+    ].join(';');
+    joyBase.appendChild(joyKnob);
+
+    let activePointerId: number | null = null;
+    const updateJoystick = (clientX: number, clientY: number) => {
+      const rect = joyBase.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+      joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+      this.touchMove.x = dx / maxRadius;
+      this.touchMove.z = dy / maxRadius;
+    };
+    const resetJoystick = () => {
+      activePointerId = null;
+      joyBase.style.opacity = '0.72';
+      joyKnob.style.transform = 'translate(0px, 0px)';
+      this.touchMove.x = 0;
+      this.touchMove.z = 0;
+    };
+
+    joyBase.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      activePointerId = e.pointerId;
+      joyBase.style.opacity = '0.96';
+      try {
+        joyBase.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      updateJoystick(e.clientX, e.clientY);
+    });
+    joyBase.addEventListener('pointermove', (e) => {
+      if (activePointerId !== e.pointerId) return;
+      updateJoystick(e.clientX, e.clientY);
+    });
+    joyBase.addEventListener('pointerup', (e) => {
+      if (activePointerId === e.pointerId) resetJoystick();
+    });
+    joyBase.addEventListener('pointercancel', (e) => {
+      if (activePointerId === e.pointerId) resetJoystick();
+    });
+    hud.appendChild(joyBase);
+
+    // Botão ergonômico de Pegar / Soltar no canto inferior direito (mobile/touch)
+    if (isNarrow) {
+      const mBtn = document.createElement('button');
+      mBtn.type = 'button';
+      mBtn.textContent = '✋ Pegar';
+      mBtn.style.cssText = [
+        'position:absolute',
+        'bottom:28px',
+        'right:18px',
+        'width:88px',
+        'height:88px',
+        'border-radius:50%',
+        'border:2px solid rgba(56,189,248,0.65)',
+        'background:rgba(14,165,233,0.34)',
+        'backdrop-filter:blur(4px)',
+        'color:#e0f2fe',
+        'font-weight:800',
+        'font-size:14px',
+        'line-height:1.15',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        'text-align:center',
         'cursor:pointer',
+        'pointer-events:auto',
         'touch-action:none',
         'user-select:none',
+        'box-shadow:0 6px 22px rgba(14,165,233,0.28)',
       ].join(';');
-      const down = (e: Event) => {
+      mBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        this.touchMove.x = dx;
-        this.touchMove.z = dz;
-      };
-      const up = () => {
-        this.touchMove.x = 0;
-        this.touchMove.z = 0;
-      };
-      btn.addEventListener('pointerdown', down);
-      btn.addEventListener('pointerup', up);
-      btn.addEventListener('pointercancel', up);
-      btn.addEventListener('pointerleave', up);
-      return btn;
-    };
-    dpad.appendChild(document.createElement('div'));
-    dpad.appendChild(mkPadBtn('▲', 0, -1));
-    dpad.appendChild(document.createElement('div'));
-    dpad.appendChild(mkPadBtn('◀', -1, 0));
-    dpad.appendChild(document.createElement('div'));
-    dpad.appendChild(mkPadBtn('▶', 1, 0));
-    dpad.appendChild(document.createElement('div'));
-    dpad.appendChild(mkPadBtn('▼', 0, 1));
-    dpad.appendChild(document.createElement('div'));
-    hud.appendChild(dpad);
+        this.toggleCarryNearestCard();
+      });
+      hud.appendChild(mBtn);
+      this.mobileActionBtn = mBtn;
+    }
 
     return hud;
+  }
+
+  private setActionBtnLabel(carrying: boolean): void {
+    this.actionBtn.textContent = carrying ? '📥 Soltar (Espaço)' : '✋ Pegar (Espaço)';
+    if (this.mobileActionBtn) {
+      this.mobileActionBtn.textContent = carrying ? '📥 Soltar' : '✋ Pegar';
+      this.mobileActionBtn.style.background = carrying
+        ? 'rgba(34,197,94,0.42)'
+        : 'rgba(14,165,233,0.34)';
+      this.mobileActionBtn.style.borderColor = carrying
+        ? 'rgba(74,222,128,0.8)'
+        : 'rgba(56,189,248,0.65)';
+    }
   }
 
   private showToast(msg: string, kind: 'ok' | 'err'): void {
@@ -1216,7 +1298,7 @@ export class KanbanGameView {
     if (this.carriedCard) {
       const card = this.carriedCard;
       this.carriedCard = null;
-      this.actionBtn.textContent = '✋ Pegar (Espaço)';
+      this.setActionBtnLabel(false);
       this.evaluateCardDrop(card);
       return;
     }
@@ -1240,7 +1322,7 @@ export class KanbanGameView {
     this.carriedCard = best;
     this.playerYaw = Math.atan2(best.x - this.playerX, best.z - this.playerZ);
     this.playTone(480, 0.08, 'triangle');
-    this.actionBtn.textContent = '📥 Soltar (Espaço)';
+    this.setActionBtnLabel(true);
     this.showToast(`📦 Carregando ${best.refTag} — leve até a raia e aperte Espaço!`, 'ok');
   }
 
@@ -1815,8 +1897,9 @@ export class KanbanGameView {
 
     const mag = Math.hypot(moveX, moveZ);
     const maxSpeed = 8.5;
-    const targetVx = mag > 0.01 && !this.finished ? (moveX / mag) * maxSpeed : 0;
-    const targetVz = mag > 0.01 && !this.finished ? (moveZ / mag) * maxSpeed : 0;
+    const speedFactor = Math.min(1, mag);
+    const targetVx = mag > 0.04 && !this.finished ? (moveX / mag) * maxSpeed * speedFactor : 0;
+    const targetVz = mag > 0.04 && !this.finished ? (moveZ / mag) * maxSpeed * speedFactor : 0;
     const blend = Math.min(1, dt * 16);
     this.playerVx += (targetVx - this.playerVx) * blend;
     this.playerVz += (targetVz - this.playerVz) * blend;
