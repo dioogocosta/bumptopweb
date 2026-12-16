@@ -146,6 +146,38 @@ export async function ensureSchema(db: D1Like): Promise<void> {
       played_at INTEGER NOT NULL
     )`,
   ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS kanban_rooms (
+      code TEXT PRIMARY KEY,
+      host_user_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      voice_enabled INTEGER NOT NULL DEFAULT 1,
+      cards_json TEXT NOT NULL,
+      players_json TEXT NOT NULL,
+      match_gen INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+  ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS kanban_room_players (
+      room_code TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      state_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (room_code, user_id)
+    )`,
+  ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS kanban_voice_chunks (
+      id TEXT PRIMARY KEY,
+      room_code TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      nickname TEXT NOT NULL,
+      data_url TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`,
+  ).run();
   schemaReady = true;
 }
 

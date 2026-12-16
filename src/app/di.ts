@@ -2418,7 +2418,37 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                   });
                 }
               : undefined,
-            onStartKanban: (characterId) => {
+            onCreateKanbanRoom: async ({ characterId, voiceEnabled }) => {
+              const { createKanbanRoom } = await import('../game/kanbanMultiplayer');
+              const nick =
+                taigaMe?.fullName ||
+                taigaMe?.username ||
+                defaultNick ||
+                appSession?.email?.split('@')[0] ||
+                'Jogador';
+              return createKanbanRoom({
+                nickname: nick,
+                characterId,
+                voiceEnabled,
+                auth: mpAuth,
+              });
+            },
+            onJoinKanbanRoom: async ({ code, characterId }) => {
+              const { joinKanbanRoom } = await import('../game/kanbanMultiplayer');
+              const nick =
+                taigaMe?.fullName ||
+                taigaMe?.username ||
+                defaultNick ||
+                appSession?.email?.split('@')[0] ||
+                'Jogador';
+              return joinKanbanRoom({
+                code,
+                nickname: nick,
+                characterId,
+                auth: mpAuth,
+              });
+            },
+            onStartKanban: (characterId, onlineRoom) => {
               const wasInBuilding = buildingView.isVisible();
               const boxId = world.getCurrentBoxId();
               const prevShowNames = world.isShowNames();
@@ -2439,6 +2469,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                       world,
                       boxId,
                       characterId,
+                      onlineOpts: onlineRoom ? { room: onlineRoom, auth: mpAuth } : undefined,
                       rankingOpts: {
                         isLoggedIn,
                         onScoreSubmit: async (timeSeconds, score, characterName) => {

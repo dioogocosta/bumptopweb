@@ -259,7 +259,26 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
 
 const STORAGE_KEY = 'bumptop_kanban_char_names_v2';
 const KANBAN_SCALE_KEY = 'bumptop_kanban_char_scale';
+const KANBAN_VOICE_KEY = 'bumptop_kanban_voice_enabled';
 export const DEFAULT_KANBAN_CHAR_SCALE = 0.42;
+
+export function getKanbanVoiceEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(KANBAN_VOICE_KEY);
+    if (raw === null) return true;
+    return raw !== '0' && raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function saveKanbanVoiceEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(KANBAN_VOICE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function getKanbanCharacterScale(): number {
   try {

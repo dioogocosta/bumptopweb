@@ -7,10 +7,13 @@ import { t } from '@core/i18n/i18n';
 import {
   getKanbanCharacterScale,
   getKanbanCharacters,
+  getKanbanVoiceEnabled,
   mountKanbanCharacterPreview,
   saveKanbanCharacterNames,
   saveKanbanCharacterScale,
+  saveKanbanVoiceEnabled,
 } from '../game/kanbanCharacters';
+import type { KanbanOnlineRoom } from '../game/kanbanMultiplayer';
 import { renderKanbanRankingBox, type KanbanRankingResponse } from '../game/kanbanRanking';
 import { THEMES } from '@core/theme/theme';
 import { NOTE_COLORS, computeReminder, noteTextToHtml } from '@core/util/notes';
@@ -3596,7 +3599,15 @@ export class DomOverlay implements IOverlay {
       kanbanOpts?: {
         isFndeLoggedIn: boolean;
         loadKanbanRanking?: () => Promise<KanbanRankingResponse | null>;
-        onStartKanban: (characterId: string) => void;
+        onCreateKanbanRoom?: (p: {
+          characterId: string;
+          voiceEnabled: boolean;
+        }) => Promise<KanbanOnlineRoom | null>;
+        onJoinKanbanRoom?: (p: {
+          code: string;
+          characterId: string;
+        }) => Promise<{ room?: KanbanOnlineRoom; error?: string }>;
+        onStartKanban: (characterId: string, onlineRoom?: KanbanOnlineRoom) => void;
       };
     },
   ): void {
@@ -3893,9 +3904,27 @@ export class DomOverlay implements IOverlay {
         charsGrid.appendChild(btn);
       });
 
+      const modeRow = document.createElement('div');
+      modeRow.className = 'tron-mode-row';
+      modeRow.style.marginTop = '12px';
+
+      let kanbanMode: 'solo' | 'online' = 'solo';
+      const kSoloBtn = document.createElement('button');
+      kSoloBtn.type = 'button';
+      kSoloBtn.className = 'tron-mode-btn is-selected';
+      kSoloBtn.textContent = '👤 Solo';
+
+      const kOnlineBtn = document.createElement('button');
+      kOnlineBtn.type = 'button';
+      kOnlineBtn.className = 'tron-mode-btn';
+      kOnlineBtn.textContent = '🌐 Multiplayer Online';
+
+      modeRow.append(kSoloBtn, kOnlineBtn);
+      kanbanBody.appendChild(modeRow);
+
       const kFooter = document.createElement('div');
       kFooter.className = 'tron-grid-footer';
-      kFooter.style.marginTop = '12px';
+      kFooter.style.marginTop = '10px';
       const kStartBtn = document.createElement('button');
       kStartBtn.type = 'button';
       kStartBtn.className = 'tron-start-btn';
@@ -3907,6 +3936,123 @@ export class DomOverlay implements IOverlay {
       });
       kFooter.appendChild(kStartBtn);
       kanbanBody.appendChild(kFooter);
+
+      // Painel Multiplayer Online do Kanban
+      const kOnlinePanel = document.createElement('div');
+      kOnlinePanel.style.cssText =
+        'display:none;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border-radius:12px;background:rgba(15,23,42,0.82);border:1px solid rgba(56,189,248,0.35);';
+
+      const rootVoiceAllowed = getKanbanVoiceEnabled();
+      let roomVoiceEnabled = rootVoiceAllowed;
+
+      const createRow = document.createElement('div');
+      createRow.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;';
+
+      if (rootVoiceAllowed) {
+        const voiceLbl = document.createElement('label');
+        voiceLbl.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;color:#bae6fd;cursor:pointer;';
+        const voiceChk = document.createElement('input');
+        voiceChk.type = 'checkbox';
+        voiceChk.checked = true;
+        voiceChk.addEventListener('change', () => {
+          roomVoiceEnabled = voiceChk.checked;
+        });
+        voiceLbl.append(voiceChk, document.createTextNode('🎙️ Habilitar áudio na sala (segurar V / microfone)'));
+        createRow.appendChild(voiceLbl);
+      } else {
+        const voiceDisabledMsg = document.createElement('span');
+        voiceDisabledMsg.style.cssText = 'font-size:12px;color:#94a3b8;';
+        voiceDisabledMsg.textContent = '🔇 Chat de voz desativado pelo Root FNDE.';
+        createRow.appendChild(voiceDisabledMsg);
+      }
+
+      const kCreateBtn = document.createElement('button');
+      kCreateBtn.type = 'button';
+      kCreateBtn.className = 'tron-start-btn';
+      kCreateBtn.style.margin = '0';
+      kCreateBtn.textContent = '➕ Criar Sala (Código 5 dígitos)';
+      kCreateBtn.addEventListener('click', async () => {
+        if (!opts?.kanbanOpts?.onCreateKanbanRoom) return;
+        kCreateBtn.disabled = true;
+        kCreateBtn.textContent = 'Criando sala...';
+        const room = await opts.kanbanOpts.onCreateKanbanRoom({
+          characterId: selectedKanbanChar,
+          voiceEnabled: roomVoiceEnabled,
+        });
+        kCreateBtn.disabled = false;
+        kCreateBtn.textContent = '➕ Criar Sala (Código 5 dígitos)';
+        if (!room) {
+          this.toast('Não foi possível criar a sala.');
+          return;
+        }
+        const chosenId = selectedKanbanChar;
+        cleanup();
+        opts.kanbanOpts.onStartKanban(chosenId, room);
+      });
+      createRow.appendChild(kCreateBtn);
+      kOnlinePanel.appendChild(createRow);
+
+      const joinRow = document.createElement('div');
+      joinRow.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid rgba(56,189,248,0.2);';
+      const codeInput = document.createElement('input');
+      codeInput.type = 'text';
+      codeInput.maxLength = 5;
+      codeInput.placeholder = 'Código da sala (ex: 12345)';
+      codeInput.className = 'tron-nick-input';
+      codeInput.style.flex = '1 1 180px';
+      const kJoinBtn = document.createElement('button');
+      kJoinBtn.type = 'button';
+      kJoinBtn.className = 'tron-mode-btn is-selected';
+      kJoinBtn.textContent = '🚪 Entrar na Sala';
+      const kJoinErr = document.createElement('div');
+      kJoinErr.style.cssText = 'width:100%;font-size:12px;color:#fb7185;display:none;';
+      kJoinBtn.addEventListener('click', async () => {
+        if (!opts?.kanbanOpts?.onJoinKanbanRoom) return;
+        const code = codeInput.value.trim();
+        if (!/^\d{5}$/.test(code)) {
+          kJoinErr.textContent = 'Digite um código de 5 dígitos válido.';
+          kJoinErr.style.display = 'block';
+          return;
+        }
+        kJoinErr.style.display = 'none';
+        kJoinBtn.disabled = true;
+        const res = await opts.kanbanOpts.onJoinKanbanRoom({
+          code,
+          characterId: selectedKanbanChar,
+        });
+        kJoinBtn.disabled = false;
+        if (!res.room) {
+          kJoinErr.textContent =
+            res.error === 'ROOM_ALREADY_STARTED'
+              ? 'Esta partida já foi iniciada.'
+              : res.error === 'ROOM_FULL'
+                ? 'A sala está cheia.'
+                : 'Sala não encontrada.';
+          kJoinErr.style.display = 'block';
+          return;
+        }
+        const chosenId = selectedKanbanChar;
+        cleanup();
+        opts.kanbanOpts.onStartKanban(chosenId, res.room);
+      });
+      joinRow.append(codeInput, kJoinBtn, kJoinErr);
+      kOnlinePanel.appendChild(joinRow);
+      kanbanBody.appendChild(kOnlinePanel);
+
+      const syncKanbanModeUi = () => {
+        kSoloBtn.classList.toggle('is-selected', kanbanMode === 'solo');
+        kOnlineBtn.classList.toggle('is-selected', kanbanMode === 'online');
+        kFooter.style.display = kanbanMode === 'solo' ? 'flex' : 'none';
+        kOnlinePanel.style.display = kanbanMode === 'online' ? 'flex' : 'none';
+      };
+      kSoloBtn.addEventListener('click', () => {
+        kanbanMode = 'solo';
+        syncKanbanModeUi();
+      });
+      kOnlineBtn.addEventListener('click', () => {
+        kanbanMode = 'online';
+        syncKanbanModeUi();
+      });
 
       if (opts?.isLoggedIn && opts.kanbanOpts?.loadKanbanRanking) {
         const kRankBox = document.createElement('div');
@@ -4365,6 +4511,19 @@ export class DomOverlay implements IOverlay {
     scaleWrap.append(scaleLbl, scaleRight);
     card.appendChild(scaleWrap);
 
+    const voiceWrap = document.createElement('div');
+    voiceWrap.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 4px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.28);';
+    const voiceLbl = document.createElement('label');
+    voiceLbl.style.cssText = 'font-size:12px;font-weight:600;color:#e2e8f0;cursor:pointer;';
+    voiceLbl.textContent = '🎙️ Habilitar Chat de Voz (Push-to-Talk) no Multiplayer';
+    const voiceToggle = document.createElement('input');
+    voiceToggle.type = 'checkbox';
+    voiceToggle.checked = getKanbanVoiceEnabled();
+    voiceToggle.style.cssText = 'width:18px;height:18px;cursor:pointer;';
+    voiceWrap.append(voiceLbl, voiceToggle);
+    card.appendChild(voiceWrap);
+
     const list = document.createElement('div');
     list.style.cssText =
       'display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:360px;overflow-y:auto;margin:12px 0;padding:4px 2px;';
@@ -4403,6 +4562,7 @@ export class DomOverlay implements IOverlay {
       }
       saveKanbanCharacterNames(map);
       saveKanbanCharacterScale(Number(scaleInput.value));
+      saveKanbanVoiceEnabled(voiceToggle.checked);
       this.toast('Configurações dos personagens salvas!');
       cleanup();
       onSaved?.();

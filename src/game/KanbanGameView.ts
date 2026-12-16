@@ -7,10 +7,24 @@ import {
   buildLegoCharacterMesh,
   getKanbanCharacterScale,
   getKanbanCharacters,
+  getKanbanVoiceEnabled,
   mountKanbanCharacterPreview,
   type KanbanCharacterDef,
   type LegoRig,
 } from './kanbanCharacters';
+import {
+  KanbanVoiceManager,
+  leaveKanbanRoom,
+  restartKanbanRoom,
+  sendKanbanVoiceChunk,
+  startKanbanRoom,
+  syncKanbanRoom,
+  toggleKanbanRoomVoice,
+  type KanbanOnlineCard,
+  type KanbanOnlineRoom,
+  type KanbanStanding,
+} from './kanbanMultiplayer';
+import type { TronAuthHeaders } from './tronMultiplayer';
 
 export type KanbanStatusKey = 'backlog' | 'executing' | 'blocked' | 'done';
 
@@ -56,6 +70,10 @@ export interface KanbanGameHost {
   world: World;
   boxId: string;
   characterId: string;
+  onlineOpts?: {
+    room: KanbanOnlineRoom;
+    auth?: TronAuthHeaders;
+  };
   rankingOpts?: {
     isLoggedIn: boolean;
     onScoreSubmit?: (
@@ -253,11 +271,43 @@ export class KanbanGameView {
 
   private audioCtx: AudioContext | null = null;
 
+  // Multiplayer & Voice state
+  private onlineRoom: KanbanOnlineRoom | null = null;
+  private onlineAuth?: TronAuthHeaders;
+  private matchGen = 1;
+  private syncTimer = 0;
+  private syncInFlight = false;
+  private leftRoomSent = false;
+  private voiceMgr: KanbanVoiceManager | null = null;
+  private remotePlayers = new Map<
+    string,
+    {
+      rig: LegoRig;
+      nameMesh: THREE.Mesh;
+      speakingMesh: THREE.Mesh;
+      targetX: number;
+      targetZ: number;
+      targetYaw: number;
+      x: number;
+      z: number;
+      yaw: number;
+      characterId: string;
+      walkPhase: number;
+    }
+  >();
+  private lobbyBannerEl: HTMLDivElement | null = null;
+  private lobbyPlayersTextEl: HTMLSpanElement | null = null;
+  private lobbyStartBtn: HTMLButtonElement | null = null;
+  private lobbyVoiceBtn: HTMLButtonElement | null = null;
+  private scoreboardEl: HTMLDivElement | null = null;
+  private micBtn: HTMLButtonElement | null = null;
+
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
   private onPointerDownBound: (e: PointerEvent) => void;
   private onPointerMoveBound: (e: PointerEvent) => void;
   private onPointerUpBound: (e: PointerEvent) => void;
+  private onBeforeUnloadBound: () => void;
 
   constructor(host: KanbanGameHost) {
     this.host = host;
@@ -296,23 +346,49 @@ export class KanbanGameView {
 
     this.rig = buildLegoCharacterMesh(this.characterDef);
     this.rig.root.scale.setScalar(getKanbanCharacterScale());
-    this.spawnPlayerRandomly();
+    if (host.onlineOpts) {
+      this.onlineRoom = host.onlineOpts.room;
+      this.onlineAuth = host.onlineOpts.auth;
+      this.matchGen = this.onlineRoom.matchGen;
+      const me = this.onlineRoom.players.find((p) => p.userId === this.onlineRoom!.myUserId);
+      if (me) {
+        this.playerX = me.x;
+        this.playerZ = me.z;
+        this.playerYaw = me.yaw;
+      } else {
+        this.spawnPlayerRandomly();
+      }
+      this.spawnCardsFromOnlineRoom(this.onlineRoom.cards);
+    } else {
+      this.spawnPlayerRandomly();
+      this.spawnCardsFromWorldOrSample(initialWorldObjs);
+    }
     this.rig.root.position.set(this.playerX, 0, this.playerZ);
     this.gameGroup.add(this.rig.root);
 
-    this.spawnCardsFromWorldOrSample(initialWorldObjs);
-
     this.hudEl = this.createHud();
     this.host.parent.appendChild(this.hudEl);
+
+    if (this.onlineRoom) {
+      this.setupVoiceManager();
+      this.applyOnlineRoomState(this.onlineRoom);
+    }
 
     this.onKeyDownBound = this.handleKeyDown.bind(this);
     this.onKeyUpBound = this.handleKeyUp.bind(this);
     this.onPointerDownBound = this.handlePointerDown.bind(this);
     this.onPointerMoveBound = this.handlePointerMove.bind(this);
     this.onPointerUpBound = this.handlePointerUp.bind(this);
+    this.onBeforeUnloadBound = () => {
+      if (this.onlineRoom && !this.leftRoomSent) {
+        this.leftRoomSent = true;
+        void leaveKanbanRoom(this.onlineRoom.code, this.onlineAuth, true);
+      }
+    };
 
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
+    window.addEventListener('beforeunload', this.onBeforeUnloadBound);
 
     const canvas = this.host.renderer.getCanvas();
     canvas.addEventListener('pointerdown', this.onPointerDownBound);
@@ -504,6 +580,277 @@ export class KanbanGameView {
     });
   }
 
+  private spawnCardsFromOnlineRoom(roomCards: KanbanOnlineCard[]): void {
+    for (const c of this.cards) {
+      this.gameGroup.remove(c.mesh);
+    }
+    this.cards = [];
+    roomCards.forEach((rc) => {
+      const lane = LANES.find((l) => l.key === rc.targetStatus) ?? LANES[0];
+      const cardGroup = new THREE.Group();
+      const bodyGeo = new THREE.BoxGeometry(2.5, 0.24, 1.55);
+      const bodyMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+      bodyMesh.position.y = 0.12;
+      cardGroup.add(bodyMesh);
+
+      const tex = makeTextTexture([rc.refTag, rc.title], {
+        bg: '#0d172a',
+        border: lane.hex,
+        color: '#f8fafc',
+        width: 512,
+        height: 320,
+        fontSize: 32,
+        badge: { text: lane.label, bg: lane.hex },
+      });
+      const face = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.4, 1.45),
+        new THREE.MeshBasicMaterial({ map: tex }),
+      );
+      face.rotation.x = -Math.PI / 2;
+      face.position.y = 0.25;
+      cardGroup.add(face);
+
+      cardGroup.position.set(rc.x, 0, rc.z);
+      this.gameGroup.add(cardGroup);
+
+      this.cards.push({
+        id: rc.id,
+        title: rc.title,
+        refTag: rc.refTag,
+        targetStatus: rc.targetStatus,
+        mesh: cardGroup,
+        x: rc.x,
+        z: rc.z,
+        homeX: rc.x,
+        homeZ: rc.z,
+        placed: rc.placed,
+        shakeTimer: 0,
+        bounceTimer: 0,
+      });
+    });
+  }
+
+  private setupVoiceManager(): void {
+    if (this.voiceMgr) return;
+    this.voiceMgr = new KanbanVoiceManager({
+      onChunkReady: (dataUrl) => {
+        if (!this.onlineRoom || !this.onlineRoom.voiceEnabled || !getKanbanVoiceEnabled()) return;
+        void sendKanbanVoiceChunk(this.onlineRoom.code, dataUrl, this.onlineAuth);
+      },
+      onTalkingChange: (talking) => {
+        if (!this.micBtn) return;
+        this.micBtn.style.background = talking ? 'rgba(34,197,94,0.85)' : 'rgba(14,165,233,0.22)';
+        this.micBtn.style.borderColor = talking ? '#4ade80' : 'rgba(56,189,248,0.6)';
+        this.micBtn.style.color = talking ? '#052e16' : '#bae6fd';
+        this.micBtn.textContent = talking ? '🎙️ Falando...' : '🎙️ Falar (V)';
+      },
+      onError: (msg) => {
+        this.showToast(msg, 'err');
+      },
+    });
+  }
+
+  private makeNameplateMesh(text: string, color = '#38bdf8'): THREE.Mesh {
+    const tex = makeTextTexture([text], {
+      bg: 'rgba(9,14,28,0.88)',
+      border: color,
+      color: '#f8fafc',
+      width: 256,
+      height: 64,
+      fontSize: 28,
+    });
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.9, 0.48),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }),
+    );
+    mesh.position.set(0, 2.55, 0);
+    return mesh;
+  }
+
+  private makeSpeakingBadgeMesh(): THREE.Mesh {
+    const tex = makeTextTexture(['🎙️ FALANDO'], {
+      bg: '#15803d',
+      border: '#4ade80',
+      color: '#ffffff',
+      width: 220,
+      height: 54,
+      fontSize: 24,
+    });
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, 0.36),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }),
+    );
+    mesh.position.set(0, 3.05, 0);
+    mesh.visible = false;
+    return mesh;
+  }
+
+  private applyOnlineRoomState(room: KanbanOnlineRoom): void {
+    const prevStatus = this.onlineRoom?.status;
+    this.onlineRoom = room;
+
+    // Atualiza visibilidade do botão de microfone (Root + Sala)
+    const voiceAllowed = getKanbanVoiceEnabled() && room.voiceEnabled;
+    if (this.micBtn) {
+      this.micBtn.style.display = voiceAllowed ? 'inline-flex' : 'none';
+    }
+    if (!voiceAllowed && this.voiceMgr?.isTalking()) {
+      this.voiceMgr.stopTalking();
+    }
+    if (room.voiceChunks?.length) {
+      this.voiceMgr?.playIncomingChunks(room.voiceChunks, voiceAllowed);
+    }
+
+    // Se o matchGen mudou (alguém clicou em Reiniciar / Começar Nova Partida)
+    if (room.matchGen !== this.matchGen) {
+      this.matchGen = room.matchGen;
+      if (this.victoryOverlayEl) {
+        this.victoryOverlayEl.remove();
+        this.victoryOverlayEl = null;
+      }
+      this.carriedCard = null;
+      this.draggedCard = null;
+      this.actionBtn.textContent = '✋ Pegar (Espaço)';
+      this.elapsedSeconds = 0;
+      this.score = 0;
+      this.placedCount = 0;
+      this.finished = false;
+      this.spawnCardsFromOnlineRoom(room.cards);
+      this.showToast('🔄 Nova partida iniciada na sala!', 'ok');
+    }
+
+    // Atualiza lobby banner
+    if (this.lobbyBannerEl) {
+      if (room.status === 'lobby') {
+        this.lobbyBannerEl.style.display = 'flex';
+        if (this.lobbyPlayersTextEl) {
+          this.lobbyPlayersTextEl.textContent = `Sala ${room.code} • ${room.players.length} jogador(es) na sala`;
+        }
+        if (this.lobbyStartBtn) {
+          this.lobbyStartBtn.style.display = room.isHost ? 'inline-block' : 'none';
+        }
+        if (this.lobbyVoiceBtn) {
+          this.lobbyVoiceBtn.style.display = room.isHost && getKanbanVoiceEnabled() ? 'inline-block' : 'none';
+          this.lobbyVoiceBtn.textContent = room.voiceEnabled ? '🎙️ Áudio da Sala: ON' : '🔇 Áudio da Sala: OFF';
+        }
+      } else {
+        this.lobbyBannerEl.style.display = 'none';
+        if (prevStatus === 'lobby' && room.status === 'playing') {
+          this.elapsedSeconds = 0;
+          this.showToast('🚀 Partida iniciada! Leve mais cards para a raia certa!', 'ok');
+        }
+      }
+    }
+
+    // Sincroniza jogadores remotos (quem saiu some imediatamente!)
+    const allChars = getKanbanCharacters();
+    const activeIds = new Set(room.players.map((p) => p.userId));
+    for (const [uid, rp] of this.remotePlayers.entries()) {
+      if (!activeIds.has(uid)) {
+        this.gameGroup.remove(rp.rig.root);
+        this.remotePlayers.delete(uid);
+      }
+    }
+
+    const scale = getKanbanCharacterScale();
+    const nowRef = room.serverNow ?? Date.now();
+    for (const p of room.players) {
+      if (p.userId === room.myUserId) {
+        this.score = p.score;
+        this.placedCount = p.placedCount;
+        this.scoreEl.textContent = `⭐ ${p.score} pts`;
+        continue;
+      }
+      let rp = this.remotePlayers.get(p.userId);
+      if (!rp || rp.characterId !== p.characterId) {
+        if (rp) this.gameGroup.remove(rp.rig.root);
+        const def = allChars.find((c) => c.id === p.characterId) ?? allChars[0];
+        const rig = buildLegoCharacterMesh(def);
+        rig.root.scale.setScalar(scale);
+        const nameMesh = this.makeNameplateMesh(p.nickname);
+        const speakingMesh = this.makeSpeakingBadgeMesh();
+        rig.root.add(nameMesh);
+        rig.root.add(speakingMesh);
+        rig.root.position.set(p.x, 0, p.z);
+        rig.root.rotation.y = p.yaw;
+        this.gameGroup.add(rig.root);
+        rp = {
+          rig,
+          nameMesh,
+          speakingMesh,
+          targetX: p.x,
+          targetZ: p.z,
+          targetYaw: p.yaw,
+          x: p.x,
+          z: p.z,
+          yaw: p.yaw,
+          characterId: p.characterId,
+          walkPhase: 0,
+        };
+        this.remotePlayers.set(p.userId, rp);
+      } else {
+        rp.targetX = p.x;
+        rp.targetZ = p.z;
+        rp.targetYaw = p.yaw;
+      }
+      rp.speakingMesh.visible = voiceAllowed && p.speakingUntil > nowRef;
+    }
+
+    // Sincroniza cards colocados por outros jogadores
+    let placedTotal = 0;
+    for (const rc of room.cards) {
+      const localCard = this.cards.find((c) => c.id === rc.id);
+      if (!localCard) continue;
+      if (rc.placed) {
+        placedTotal += 1;
+        if (!localCard.placed) {
+          localCard.placed = true;
+          localCard.bounceTimer = 0.5;
+          if (this.carriedCard?.id === localCard.id) {
+            this.carriedCard = null;
+            this.actionBtn.textContent = '✋ Pegar (Espaço)';
+          }
+          if (this.draggedCard?.id === localCard.id) {
+            this.draggedCard = null;
+          }
+          const lane = LANES.find((l) => l.key === rc.targetStatus) ?? LANES[0];
+          const slotOffset = (placedTotal % 3 - 1) * 1.3;
+          localCard.x = lane.centerX + slotOffset;
+          localCard.z = lane.centerZ + (placedTotal % 2 === 0 ? -1.0 : 1.0);
+          this.spawnBurst(localCard.x, 0.5, localCard.z, lane.color);
+          if (rc.placedByUserId && rc.placedByUserId !== room.myUserId) {
+            this.showToast(`📦 ${rc.placedByNickname ?? 'Jogador'} colocou ${rc.refTag}!`, 'ok');
+          }
+        }
+      }
+    }
+    this.progressEl.textContent = `${placedTotal} / ${this.cards.length}`;
+
+    // Atualiza placar ao vivo
+    if (this.scoreboardEl) {
+      const sorted = [...room.players].sort((a, b) =>
+        b.placedCount !== a.placedCount ? b.placedCount - a.placedCount : b.score - a.score,
+      );
+      this.scoreboardEl.innerHTML =
+        `<div style="font-weight:700;color:#38bdf8;font-size:11px;margin-bottom:4px;">👥 Placar da Sala (${room.code})</div>` +
+        sorted
+          .map((p, idx) => {
+            const isMe = p.userId === room.myUserId;
+            const speaking = voiceAllowed && p.speakingUntil > nowRef ? ' 🎙️' : '';
+            return `<div style="display:flex;justify-content:space-between;gap:10px;font-size:11px;color:${isMe ? '#4ade80' : '#e2e8f0'};font-weight:${isMe ? '700' : '500'};">` +
+              `<span>${idx + 1}. ${p.nickname}${speaking}</span>` +
+              `<span>${p.placedCount} itens · ${p.score} pts</span>` +
+              `</div>`;
+          })
+          .join('');
+    }
+
+    if (room.status === 'finished' && !this.finished) {
+      this.finishMultiplayerGame(room.standings);
+    }
+  }
+
   private createHud(): HTMLDivElement {
     const hud = document.createElement('div');
     hud.style.cssText = [
@@ -573,6 +920,39 @@ export class KanbanGameView {
     this.actionBtn.onclick = () => this.toggleCarryNearestCard();
     topBar.appendChild(this.actionBtn);
 
+    if (this.onlineRoom) {
+      this.micBtn = document.createElement('button');
+      this.micBtn.textContent = '🎙️ Falar (V)';
+      this.micBtn.style.cssText = [
+        'display:inline-flex',
+        'align-items:center',
+        'gap:4px',
+        'padding:6px 12px',
+        'border-radius:8px',
+        'border:1px solid rgba(56,189,248,0.6)',
+        'background:rgba(14,165,233,0.22)',
+        'color:#bae6fd',
+        'font-weight:700',
+        'cursor:pointer',
+        'touch-action:none',
+        'user-select:none',
+      ].join(';');
+      const startMic = (ev: Event) => {
+        ev.preventDefault();
+        if (this.onlineRoom?.voiceEnabled && getKanbanVoiceEnabled()) {
+          void this.voiceMgr?.startTalking();
+        }
+      };
+      const stopMic = () => {
+        this.voiceMgr?.stopTalking();
+      };
+      this.micBtn.addEventListener('pointerdown', startMic);
+      this.micBtn.addEventListener('pointerup', stopMic);
+      this.micBtn.addEventListener('pointercancel', stopMic);
+      this.micBtn.addEventListener('pointerleave', stopMic);
+      topBar.appendChild(this.micBtn);
+    }
+
     const restartBtn = document.createElement('button');
     restartBtn.textContent = '🔄 Reiniciar';
     restartBtn.style.cssText = [
@@ -602,6 +982,80 @@ export class KanbanGameView {
     topBar.appendChild(exitBtn);
 
     hud.appendChild(topBar);
+
+    if (this.onlineRoom) {
+      const lobbyBanner = document.createElement('div');
+      lobbyBanner.style.cssText = [
+        'position:absolute',
+        isNarrow ? 'top:108px' : 'top:66px',
+        'left:50%',
+        'transform:translateX(-50%)',
+        'display:flex',
+        'align-items:center',
+        'flex-wrap:wrap',
+        'justify-content:center',
+        'gap:10px',
+        'padding:10px 16px',
+        'background:rgba(15,23,42,0.94)',
+        'border:1px solid #38bdf8',
+        'border-radius:12px',
+        'box-shadow:0 10px 30px rgba(0,0,0,0.55)',
+        'pointer-events:auto',
+        'max-width:94vw',
+      ].join(';');
+
+      const lobbyTxt = document.createElement('span');
+      lobbyTxt.style.cssText = 'font-weight:700;font-size:13px;color:#e0f2fe;';
+      lobbyTxt.textContent = `Sala ${this.onlineRoom.code} • Aguardando início...`;
+      this.lobbyPlayersTextEl = lobbyTxt;
+
+      const voiceBtn = document.createElement('button');
+      voiceBtn.type = 'button';
+      voiceBtn.style.cssText =
+        'padding:6px 10px;border-radius:8px;border:1px solid rgba(56,189,248,0.5);background:rgba(14,165,233,0.18);color:#bae6fd;font-size:12px;font-weight:600;cursor:pointer;';
+      voiceBtn.onclick = () => {
+        if (!this.onlineRoom) return;
+        void toggleKanbanRoomVoice(
+          this.onlineRoom.code,
+          !this.onlineRoom.voiceEnabled,
+          this.onlineAuth,
+        ).then((r) => {
+          if (r) this.applyOnlineRoomState(r);
+        });
+      };
+      this.lobbyVoiceBtn = voiceBtn;
+
+      const startBtn = document.createElement('button');
+      startBtn.type = 'button';
+      startBtn.textContent = '▶ Iniciar Partida';
+      startBtn.style.cssText =
+        'padding:7px 14px;border-radius:8px;border:none;background:#22c55e;color:#052e16;font-size:13px;font-weight:800;cursor:pointer;';
+      startBtn.onclick = () => {
+        if (!this.onlineRoom) return;
+        void startKanbanRoom(this.onlineRoom.code, this.onlineAuth).then((r) => {
+          if (r) this.applyOnlineRoomState(r);
+        });
+      };
+      this.lobbyStartBtn = startBtn;
+
+      lobbyBanner.append(lobbyTxt, voiceBtn, startBtn);
+      hud.appendChild(lobbyBanner);
+      this.lobbyBannerEl = lobbyBanner;
+
+      const scoreboard = document.createElement('div');
+      scoreboard.style.cssText = [
+        'position:absolute',
+        isNarrow ? 'top:162px;right:10px' : 'top:72px;right:14px',
+        'padding:8px 12px',
+        'background:rgba(7,13,26,0.88)',
+        'border:1px solid rgba(56,189,248,0.35)',
+        'border-radius:10px',
+        'min-width:170px',
+        'pointer-events:none',
+      ].join(';');
+      hud.appendChild(scoreboard);
+      this.scoreboardEl = scoreboard;
+    }
 
     // Controls hint
     const hint = document.createElement('div');
@@ -741,6 +1195,11 @@ export class KanbanGameView {
     if (e.code === 'Space' && !e.repeat) {
       this.toggleCarryNearestCard();
     }
+    if (e.code === 'KeyV' && !e.repeat && this.onlineRoom) {
+      if (this.onlineRoom.voiceEnabled && getKanbanVoiceEnabled()) {
+        void this.voiceMgr?.startTalking();
+      }
+    }
     this.keys.add(e.code);
     this.keys.add(e.key.toLowerCase());
     if (e.key === 'Escape') {
@@ -750,6 +1209,10 @@ export class KanbanGameView {
 
   private toggleCarryNearestCard(): void {
     if (this.finished) return;
+    if (this.onlineRoom && this.onlineRoom.status === 'lobby') {
+      this.showToast('Aguardando o anfitrião iniciar a partida!', 'err');
+      return;
+    }
     if (this.carriedCard) {
       const card = this.carriedCard;
       this.carriedCard = null;
@@ -784,6 +1247,9 @@ export class KanbanGameView {
   private handleKeyUp(e: KeyboardEvent): void {
     this.keys.delete(e.code);
     this.keys.delete(e.key.toLowerCase());
+    if (e.code === 'KeyV') {
+      this.voiceMgr?.stopTalking();
+    }
   }
 
   private pointerToFloor(clientX: number, clientY: number): THREE.Vector3 | null {
@@ -802,6 +1268,7 @@ export class KanbanGameView {
 
   private handlePointerDown(e: PointerEvent): void {
     if (this.finished || e.button !== 0) return;
+    if (this.onlineRoom && this.onlineRoom.status === 'lobby') return;
     const hit = this.pointerToFloor(e.clientX, e.clientY);
     if (!hit) return;
 
@@ -881,7 +1348,23 @@ export class KanbanGameView {
       this.scoreEl.textContent = `⭐ ${this.score} pts`;
       this.progressEl.textContent = `${this.placedCount} / ${this.cards.length}`;
 
-      if (this.placedCount >= this.cards.length) {
+      if (this.onlineRoom) {
+        void syncKanbanRoom({
+          code: this.onlineRoom.code,
+          matchGen: this.matchGen,
+          characterId: this.characterDef.id,
+          x: this.playerX,
+          z: this.playerZ,
+          yaw: this.playerYaw,
+          carryingCardId: null,
+          speaking: this.voiceMgr?.isTalking(),
+          sinceVoice: this.voiceMgr?.getLastVoiceTs() ?? 0,
+          placeCard: { cardId: card.id, laneKey: lane.key },
+          auth: this.onlineAuth,
+        }).then((r) => {
+          if (r) this.applyOnlineRoomState(r);
+        });
+      } else if (this.placedCount >= this.cards.length) {
         this.finishGame();
       }
     } else {
@@ -895,6 +1378,23 @@ export class KanbanGameView {
         `❌ Local incorreto! ${card.refTag} pertence a outra raia. Tente novamente!`,
         'err',
       );
+      if (this.onlineRoom) {
+        void syncKanbanRoom({
+          code: this.onlineRoom.code,
+          matchGen: this.matchGen,
+          characterId: this.characterDef.id,
+          x: this.playerX,
+          z: this.playerZ,
+          yaw: this.playerYaw,
+          carryingCardId: null,
+          speaking: this.voiceMgr?.isTalking(),
+          sinceVoice: this.voiceMgr?.getLastVoiceTs() ?? 0,
+          placeCard: { cardId: card.id, laneKey: lane.key },
+          auth: this.onlineAuth,
+        }).then((r) => {
+          if (r) this.applyOnlineRoomState(r);
+        });
+      }
     }
   }
 
@@ -1003,6 +1503,87 @@ export class KanbanGameView {
     if (this.host.rankingOpts?.isLoggedIn) {
       card.appendChild(rankWrap);
     }
+    overlay.appendChild(card);
+    this.hudEl.appendChild(overlay);
+    this.victoryOverlayEl = overlay;
+  }
+
+  private finishMultiplayerGame(standings: KanbanStanding[]): void {
+    this.finished = true;
+    this.playTone(523, 0.12);
+    setTimeout(() => this.playTone(659, 0.12), 110);
+    setTimeout(() => this.playTone(784, 0.25), 220);
+
+    if (this.victoryOverlayEl) {
+      this.victoryOverlayEl.remove();
+      this.victoryOverlayEl = null;
+    }
+
+    const winner = standings.find((s) => s.isWinner) ?? standings[0];
+    const overlay = document.createElement('div');
+    overlay.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'background:rgba(4,9,20,0.84)',
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
+      'z-index:1300',
+      'pointer-events:auto',
+    ].join(';');
+
+    const card = document.createElement('div');
+    card.style.cssText = [
+      'background:#0f172a',
+      'border:1px solid #22c55e',
+      'border-radius:16px',
+      'padding:24px 30px',
+      'text-align:center',
+      'width:92vw',
+      'max-width:500px',
+      'color:#f8fafc',
+      'box-shadow:0 20px 60px rgba(0,0,0,0.65)',
+    ].join(';');
+
+    const rowsHtml = standings
+      .map((s) => {
+        const medal = s.placement <= 3 ? ['🥇', '🥈', '🥉'][s.placement - 1] : `${s.placement}º`;
+        const isMe = s.userId === this.onlineRoom?.myUserId;
+        return `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:8px;background:${isMe ? 'rgba(56,189,248,0.16)' : 'rgba(15,23,42,0.65)'};border:1px solid ${s.isWinner ? 'rgba(251,191,36,0.5)' : 'rgba(148,163,184,0.2)'};font-size:13px;">` +
+          `<span>${medal} <strong>${s.nickname}</strong></span>` +
+          `<span style="color:#4ade80;font-weight:700;">${s.placedCount} itens · ${s.score} pts</span>` +
+          `</div>`;
+      })
+      .join('');
+
+    card.innerHTML = `
+      <div style="font-size:38px;margin-bottom:6px;">🏆</div>
+      <h2 style="margin:0 0 6px;color:#4ade80;font-size:22px;">Partida Finalizada!</h2>
+      <p style="margin:0 0 14px;color:#fbbf24;font-size:15px;font-weight:700;">
+        ${winner ? `Vencedor: ${winner.nickname} (${winner.placedCount} itens)` : 'Kanban Concluído!'}
+      </p>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:18px;text-align:left;">
+        ${rowsHtml}
+      </div>
+    `;
+
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;gap:12px;justify-content:center;';
+
+    const retryBtn = document.createElement('button');
+    retryBtn.textContent = '🔄 Começar Nova Partida';
+    retryBtn.style.cssText =
+      'padding:10px 18px;border-radius:10px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;';
+    retryBtn.onclick = () => this.openCharacterPickerForRestart();
+
+    const exitBtn = document.createElement('button');
+    exitBtn.textContent = 'Sair';
+    exitBtn.style.cssText =
+      'padding:10px 18px;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;font-weight:600;cursor:pointer;';
+    exitBtn.onclick = () => this.host.onExit();
+
+    btnRow.append(retryBtn, exitBtn);
+    card.appendChild(btnRow);
     overlay.appendChild(card);
     this.hudEl.appendChild(overlay);
     this.victoryOverlayEl = overlay;
@@ -1126,7 +1707,13 @@ export class KanbanGameView {
     confirmBtn.onclick = () => {
       closePicker();
       this.switchCharacter(chosenId);
-      this.resetGame();
+      if (this.onlineRoom) {
+        void restartKanbanRoom(this.onlineRoom.code, chosenId, this.onlineAuth).then((r) => {
+          if (r) this.applyOnlineRoomState(r);
+        });
+      } else {
+        this.resetGame();
+      }
     };
 
     footer.append(cancelBtn, confirmBtn);
@@ -1200,7 +1787,7 @@ export class KanbanGameView {
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
-    if (!this.finished) {
+    if (!this.finished && (!this.onlineRoom || this.onlineRoom.status === 'playing')) {
       this.elapsedSeconds += dt;
       const mins = Math.floor(this.elapsedSeconds / 60)
         .toString()
@@ -1326,6 +1913,59 @@ export class KanbanGameView {
       }
     }
 
+    // Interpolate remote players (multiplayer)
+    for (const rp of this.remotePlayers.values()) {
+      const dx = rp.targetX - rp.x;
+      const dz = rp.targetZ - rp.z;
+      const dist = Math.hypot(dx, dz);
+      const alpha = Math.min(1, dt * 12);
+      rp.x += dx * alpha;
+      rp.z += dz * alpha;
+      let dYaw = rp.targetYaw - rp.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      rp.yaw += dYaw * alpha;
+      rp.rig.root.position.set(rp.x, 0, rp.z);
+      rp.rig.root.rotation.y = rp.yaw;
+      if (dist > 0.04) {
+        rp.walkPhase += dt * 10;
+      } else {
+        rp.walkPhase *= 0.82;
+      }
+      const rSwing = Math.sin(rp.walkPhase) * 0.55;
+      rp.rig.leftLeg.rotation.x = rSwing;
+      rp.rig.rightLeg.rotation.x = -rSwing;
+      rp.rig.leftArm.rotation.x = -rSwing * 0.8;
+      rp.rig.rightArm.rotation.x = rSwing * 0.8;
+    }
+
+    // Periodic multiplayer sync (~180ms)
+    if (this.onlineRoom && !this.syncInFlight) {
+      this.syncTimer += dt;
+      if (this.syncTimer >= 0.18) {
+        this.syncTimer = 0;
+        this.syncInFlight = true;
+        void syncKanbanRoom({
+          code: this.onlineRoom.code,
+          matchGen: this.matchGen,
+          characterId: this.characterDef.id,
+          x: this.playerX,
+          z: this.playerZ,
+          yaw: this.playerYaw,
+          carryingCardId: this.carriedCard?.id ?? this.draggedCard?.id ?? null,
+          speaking: this.voiceMgr?.isTalking(),
+          sinceVoice: this.voiceMgr?.getLastVoiceTs() ?? 0,
+          auth: this.onlineAuth,
+        })
+          .then((r) => {
+            if (r && !this.disposed) this.applyOnlineRoomState(r);
+          })
+          .finally(() => {
+            this.syncInFlight = false;
+          });
+      }
+    }
+
     this.updateCamera(dt);
     this.host.renderer.render();
     this.rafId = requestAnimationFrame(this.loop);
@@ -1336,9 +1976,16 @@ export class KanbanGameView {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
+    window.removeEventListener('beforeunload', this.onBeforeUnloadBound);
     this.host.renderer.getCanvas().removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
+    if (this.onlineRoom && !this.leftRoomSent) {
+      this.leftRoomSent = true;
+      void leaveKanbanRoom(this.onlineRoom.code, this.onlineAuth, true);
+    }
+    this.voiceMgr?.dispose();
+    this.voiceMgr = null;
     this.hudEl.remove();
     this.scene.remove(this.gameGroup);
     this.host.renderer.setCameraOverride(null);
