@@ -7,6 +7,7 @@ import { t } from '@core/i18n/i18n';
 import {
   getKanbanCharacterScale,
   getKanbanCharacters,
+  mountKanbanCharacterPreview,
   saveKanbanCharacterNames,
   saveKanbanCharacterScale,
 } from '../game/kanbanCharacters';
@@ -3683,8 +3684,11 @@ export class DomOverlay implements IOverlay {
     card.addEventListener('pointerdown', (e) => e.stopPropagation());
     card.addEventListener('click', (e) => e.stopPropagation());
 
+    let kanbanPreview: { setCharacter: (id: string) => void; dispose: () => void } | null = null;
     const cleanup = () => {
       if (pollTimer) window.clearInterval(pollTimer);
+      kanbanPreview?.dispose();
+      kanbanPreview = null;
       window.removeEventListener('keydown', onKey);
       m.remove();
     };
@@ -3773,6 +3777,8 @@ export class DomOverlay implements IOverlay {
     // --- Conteúdo do Quadrante 2: Kanban Rush 3D (FNDE) ---
     let selectedKanbanChar = getKanbanCharacters()[0]?.id ?? 'diogo';
     const renderKanbanBody = () => {
+      kanbanPreview?.dispose();
+      kanbanPreview = null;
       kanbanBody.innerHTML = '';
       if (!opts?.kanbanOpts?.isFndeLoggedIn) {
         const lockBox = document.createElement('div');
@@ -3803,14 +3809,54 @@ export class DomOverlay implements IOverlay {
       topRow.append(lbl, cfgBtn);
       kanbanBody.appendChild(topRow);
 
+      // Layout dividido: Lista de personagens à esquerda + Prévia 3D giratória à direita
+      const splitArea = document.createElement('div');
+      splitArea.style.cssText =
+        'display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;';
+
       const charsGrid = document.createElement('div');
       charsGrid.style.cssText =
-        'display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-height:220px;overflow-y:auto;padding:4px 2px;';
+        'flex:1 1 260px;display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:7px;max-height:270px;overflow-y:auto;padding:4px 2px;';
+
+      const previewCol = document.createElement('div');
+      previewCol.style.cssText =
+        'flex:0 0 220px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:10px;border-radius:12px;background:radial-gradient(circle at 50% 35%,rgba(14,165,233,0.18),rgba(9,13,26,0.92));border:1px solid rgba(56,189,248,0.35);margin:0 auto;';
+
+      const previewCanvasWrap = document.createElement('div');
+      previewCanvasWrap.style.cssText = 'width:200px;height:220px;';
+
+      const previewCaption = document.createElement('div');
+      previewCaption.style.cssText = 'text-align:center;width:100%;';
+      const previewName = document.createElement('div');
+      previewName.style.cssText = 'font-weight:700;font-size:14px;color:#38bdf8;';
+      const previewHint = document.createElement('div');
+      previewHint.style.cssText = 'font-size:11px;color:#94a3b8;margin-top:2px;';
+      const previewTip = document.createElement('div');
+      previewTip.style.cssText = 'font-size:10px;color:#64748b;margin-top:4px;';
+      previewTip.textContent = '🖱️ Arraste para girar 360°';
+      previewCaption.append(previewName, previewHint, previewTip);
+
+      previewCol.append(previewCanvasWrap, previewCaption);
+      splitArea.append(charsGrid, previewCol);
+      kanbanBody.appendChild(splitArea);
 
       const chars = getKanbanCharacters();
+      const btnMap = new Map<string, HTMLButtonElement>();
+      const updateCaption = (id: string) => {
+        const c = chars.find((x) => x.id === id) ?? chars[0];
+        if (c) {
+          previewName.textContent = c.name;
+          previewHint.textContent = c.roleHint;
+        }
+      };
+
+      kanbanPreview = mountKanbanCharacterPreview(previewCanvasWrap, selectedKanbanChar);
+      updateCaption(selectedKanbanChar);
+
       chars.forEach((ch) => {
         const btn = document.createElement('button');
         btn.type = 'button';
+        btnMap.set(ch.id, btn);
         const isSel = ch.id === selectedKanbanChar;
         const hex = `#${ch.shirt.toString(16).padStart(6, '0')}`;
         btn.style.cssText = [
@@ -3818,7 +3864,7 @@ export class DomOverlay implements IOverlay {
           'flex-direction:column',
           'align-items:flex-start',
           'gap:3px',
-          'padding:8px 10px',
+          'padding:7px 9px',
           'border-radius:10px',
           `border:1.5px solid ${isSel ? '#38bdf8' : 'rgba(148,163,184,0.25)'}`,
           `background:${isSel ? 'rgba(56,189,248,0.18)' : 'rgba(15,23,42,0.75)'}`,
@@ -3834,11 +3880,16 @@ export class DomOverlay implements IOverlay {
           `<span style="font-size:10px;color:#94a3b8;line-height:1.2;">${ch.roleHint}</span>`;
         btn.addEventListener('click', () => {
           selectedKanbanChar = ch.id;
-          renderKanbanBody();
+          for (const [id, b] of btnMap.entries()) {
+            const active = id === selectedKanbanChar;
+            b.style.borderColor = active ? '#38bdf8' : 'rgba(148,163,184,0.25)';
+            b.style.background = active ? 'rgba(56,189,248,0.18)' : 'rgba(15,23,42,0.75)';
+          }
+          kanbanPreview?.setCharacter(ch.id);
+          updateCaption(ch.id);
         });
         charsGrid.appendChild(btn);
       });
-      kanbanBody.appendChild(charsGrid);
 
       const kFooter = document.createElement('div');
       kFooter.className = 'tron-grid-footer';

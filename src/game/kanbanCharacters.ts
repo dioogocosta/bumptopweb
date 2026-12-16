@@ -21,6 +21,7 @@ export interface KanbanCharacterDef {
   id: string;
   defaultName: string;
   roleHint: string;
+  gender?: 'm' | 'f';
   skin: number;
   shirt: number;
   pants: number;
@@ -30,6 +31,8 @@ export interface KanbanCharacterDef {
   beardColor?: number;
   glasses?: boolean;
   sunglasses?: boolean;
+  tortoiseGlasses?: boolean;
+  earrings?: boolean;
   tie?: boolean;
   retroTracksuit?: boolean;
   shirtText?: string;
@@ -41,6 +44,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'diogo',
     defaultName: 'Diogo',
     roleHint: 'Segurando o Robozinho',
+    gender: 'm',
     skin: 0xf1c29b,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -54,6 +58,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'carlin',
     defaultName: 'Carlin',
     roleHint: 'Camisa azul, gravata e Pílula',
+    gender: 'm',
     skin: 0xf2c5a0,
     shirt: 0xbfdbfe,
     pants: 0x1e293b,
@@ -67,6 +72,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'edy',
     defaultName: 'Edy',
     roleHint: 'DJ "Tá pronto?"',
+    gender: 'm',
     skin: 0xe7ae80,
     shirt: 0x141416,
     pants: 0x1e293b,
@@ -81,6 +87,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'fernando',
     defaultName: 'Fernando',
     roleHint: 'Segurando o Certificado',
+    gender: 'm',
     skin: 0xe6b086,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -93,6 +100,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'iasmim',
     defaultName: 'Iasmim',
     roleHint: 'Rabo de cavalo e Certificado',
+    gender: 'f',
     skin: 0xebb790,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -104,18 +112,21 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'ivana',
     defaultName: 'Ivana',
     roleHint: 'Óculos escuros e Faca de Chef',
+    gender: 'f',
     skin: 0xd69364,
     shirt: 0x18181b,
     pants: 0x1e293b,
     hairColor: 0x3b2316,
     hairStyle: 'long',
     sunglasses: true,
+    tortoiseGlasses: true,
     prop: 'knife',
   },
   {
     id: 'jota',
     defaultName: 'Jota',
     roleHint: 'Gorro preto e Lápis Gigante',
+    gender: 'm',
     skin: 0xefc099,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -130,6 +141,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'lucas',
     defaultName: 'Lucas',
     roleHint: 'Segurando o Acarajé',
+    gender: 'm',
     skin: 0xd99b6c,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -141,6 +153,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'luciano',
     defaultName: 'Luciano',
     roleHint: 'Agasalho Retrô Neon 80s',
+    gender: 'm',
     skin: 0xe7ae80,
     shirt: 0xec4899,
     pants: 0xec4899,
@@ -155,6 +168,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'marra',
     defaultName: 'Marra',
     roleHint: 'Placa "Faz do jeito que tu quiser!"',
+    gender: 'm',
     skin: 0xebb890,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -168,17 +182,20 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'monique',
     defaultName: 'Monique',
     roleHint: 'Cabelo longo e Garrafa Verde',
+    gender: 'f',
     skin: 0xe6ad80,
     shirt: 0x18181b,
     pants: 0x1e293b,
     hairColor: 0x452719,
     hairStyle: 'long',
+    earrings: true,
     prop: 'bottle',
   },
   {
     id: 'philips',
     defaultName: 'Philips',
     roleHint: 'Segurando a Calculadora',
+    gender: 'm',
     skin: 0xdca072,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -191,6 +208,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'ray',
     defaultName: 'Ray',
     roleHint: 'Com a Oncinha do lado',
+    gender: 'm',
     skin: 0xe6ae82,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -202,17 +220,20 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'sinarae',
     defaultName: 'Sinarae',
     roleHint: 'Segurando o Tablet Scrum',
+    gender: 'f',
     skin: 0xdf9f74,
     shirt: 0x18181b,
     pants: 0x1e293b,
     hairColor: 0x3b2316,
     hairStyle: 'long',
+    earrings: true,
     prop: 'tablet',
   },
   {
     id: 'thomas',
     defaultName: 'Thomas',
     roleHint: 'Cabelo grisalho e Planilha',
+    gender: 'm',
     skin: 0xefc09b,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -226,6 +247,7 @@ export const KANBAN_CHARACTERS: KanbanCharacterDef[] = [
     id: 'tonin',
     defaultName: 'Tonin',
     roleHint: 'Segurando o Mamão gigante',
+    gender: 'm',
     skin: 0xd89668,
     shirt: 0x18181b,
     pants: 0x1e293b,
@@ -296,6 +318,10 @@ export interface LegoRig {
   head: THREE.Group;
 }
 
+function hexStr(n: number): string {
+  return `#${n.toString(16).padStart(6, '0')}`;
+}
+
 function makeFlatTexture(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   w = 256,
@@ -311,9 +337,117 @@ function makeFlatTexture(
   return tex;
 }
 
+/** Gera textura pixel-art expressiva (16x16 grid ampliado) para o rosto do personagem. */
+function makePixelFaceTexture(def: KanbanCharacterDef): THREE.CanvasTexture {
+  const tex = makeFlatTexture((ctx) => {
+    const P = 16; // 16x16 pixel grid
+    const px = (x: number, y: number, w: number, h: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x * 8, y * 8, w * 8, h * 8);
+    };
+
+    // Base pele
+    px(0, 0, P, P, hexStr(def.skin));
+
+    const isFem = def.gender === 'f';
+    const browColor = hexStr(def.hairColor === 0x94a3b8 ? 0x334155 : def.hairColor);
+
+    // Franja sutil na testa para personagens femininas
+    if (isFem) {
+      const hCol = hexStr(def.hairColor);
+      px(0, 0, 16, 2, hCol);
+      px(0, 2, 3, 2, hCol);
+      px(13, 2, 3, 2, hCol);
+    }
+
+    // Sobrancelhas expressivas
+    if (isFem) {
+      px(3, 4, 3, 1, browColor);
+      px(10, 4, 3, 1, browColor);
+    } else {
+      px(3, 4, 4, 1, browColor);
+      px(9, 4, 4, 1, browColor);
+    }
+
+    // Olhos pixel-art (com esclera, íris e brilho)
+    px(3, 6, 3, 2, '#ffffff');
+    px(4, 6, 2, 2, '#1e1b18');
+    px(4, 6, 1, 1, '#ffffff'); // brilho
+
+    px(10, 6, 3, 2, '#ffffff');
+    px(10, 6, 2, 2, '#1e1b18');
+    px(10, 6, 1, 1, '#ffffff'); // brilho
+
+    if (isFem) {
+      // Cílios delicados
+      px(2, 6, 1, 1, '#1e1b18');
+      px(13, 6, 1, 1, '#1e1b18');
+      // Bochechas rosadas suaves
+      px(2, 9, 2, 1, 'rgba(244,114,182,0.45)');
+      px(12, 9, 2, 1, 'rgba(244,114,182,0.45)');
+    }
+
+    // Nariz sutil
+    px(7, 8, 2, 1, 'rgba(0,0,0,0.14)');
+
+    // Sorriso expressivo
+    if (isFem) {
+      px(5, 11, 6, 1, '#be123c');
+      px(6, 12, 4, 1, '#f43f5e');
+      px(6, 11, 4, 1, '#ffffff');
+    } else {
+      px(5, 11, 6, 1, '#ffffff');
+      px(4, 10, 1, 1, '#451a03');
+      px(11, 10, 1, 1, '#451a03');
+      px(5, 12, 6, 1, '#7c2d12');
+    }
+
+    // Barba pixel-art
+    if (def.beard) {
+      const bCol = hexStr(def.beardColor ?? def.hairColor);
+      if (def.beard === 'stubble') {
+        px(2, 10, 12, 6, 'rgba(51,65,85,0.28)');
+      } else {
+        px(1, 9, 2, 7, bCol);
+        px(13, 9, 2, 7, bCol);
+        px(3, 13, 10, 3, bCol);
+        px(4, 10, 8, 1, bCol); // bigode
+      }
+    }
+
+    // Óculos / Óculos escuros em pixel-art
+    if (def.sunglasses) {
+      const frame = def.tortoiseGlasses ? '#78350f' : '#09090b';
+      const lens = def.tortoiseGlasses ? '#451a03' : '#111827';
+      px(2, 5, 5, 4, frame);
+      px(9, 5, 5, 4, frame);
+      px(7, 6, 2, 1, frame);
+      px(3, 6, 3, 2, lens);
+      px(10, 6, 3, 2, lens);
+      px(3, 6, 1, 1, 'rgba(255,255,255,0.35)');
+      px(10, 6, 1, 1, 'rgba(255,255,255,0.35)');
+    } else if (def.glasses) {
+      const frame = '#1e293b';
+      px(2, 5, 5, 1, frame);
+      px(2, 8, 5, 1, frame);
+      px(2, 5, 1, 4, frame);
+      px(6, 5, 1, 4, frame);
+      px(9, 5, 5, 1, frame);
+      px(9, 8, 5, 1, frame);
+      px(9, 5, 1, 4, frame);
+      px(13, 5, 1, 4, frame);
+      px(7, 6, 2, 1, frame);
+    }
+  }, 128, 128);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  return tex;
+}
+
 /** Constrói um boneco LEGO 3D fiel às imagens individuais + prop / oncinha. */
 export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
   const root = new THREE.Group();
+  const isFem = def.gender === 'f';
 
   const skinMat = new THREE.MeshStandardMaterial({ color: def.skin, roughness: 0.45 });
   const shirtMat = new THREE.MeshStandardMaterial({ color: def.shirt, roughness: 0.55 });
@@ -329,19 +463,22 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
   const makeLeg = (xOff: number) => {
     const piv = new THREE.Group();
     piv.position.set(xOff, 2.4, 0);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.2, 1.35), pantsMat);
+    const legW = isFem ? 0.98 : 1.15;
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(legW, 2.2, 1.25), pantsMat);
     leg.position.y = -1.1;
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.45, 1.75), darkMat);
-    foot.position.set(0, -2.15, 0.2);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(legW + 0.05, 0.45, 1.65), darkMat);
+    foot.position.set(0, -2.15, 0.18);
     piv.add(leg, foot);
     root.add(piv);
     return piv;
   };
-  const leftLeg = makeLeg(-0.7);
-  const rightLeg = makeLeg(0.7);
+  const leftLeg = makeLeg(isFem ? -0.58 : -0.7);
+  const rightLeg = makeLeg(isFem ? 0.58 : 0.7);
 
-  // Tronco LEGO
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.6, 1.55), shirtMat);
+  // Tronco LEGO (silhueta mais delicada para personagens femininas)
+  const torsoW = isFem ? 2.25 : 2.7;
+  const torsoD = isFem ? 1.35 : 1.55;
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(torsoW, 2.6, torsoD), shirtMat);
   torso.position.y = 3.7;
   root.add(torso);
 
@@ -363,7 +500,7 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
       new THREE.BoxGeometry(0.42, 1.8, 0.12),
       new THREE.MeshBasicMaterial({ map: tieTex }),
     );
-    tie.position.set(0, 3.65, 0.8);
+    tie.position.set(0, 3.65, torsoD / 2 + 0.03);
     root.add(tie);
   }
 
@@ -382,7 +519,7 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
       new THREE.PlaneGeometry(1.9, 1.4),
       new THREE.MeshBasicMaterial({ map: tTex }),
     );
-    badge.position.set(0, 3.75, 0.79);
+    badge.position.set(0, 3.75, torsoD / 2 + 0.02);
     root.add(badge);
   }
 
@@ -390,7 +527,6 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
     const retroTex = makeFlatTexture((ctx, w, h) => {
       ctx.fillStyle = '#ec4899';
       ctx.fillRect(0, 0, w, h);
-      // V neon ciano, amarelo e roxo
       ctx.fillStyle = '#06b6d4';
       ctx.beginPath();
       ctx.moveTo(0, 0);
@@ -416,129 +552,149 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
       ctx.fill();
     });
     const front = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.65, 2.55),
+      new THREE.PlaneGeometry(torsoW - 0.05, 2.55),
       new THREE.MeshBasicMaterial({ map: retroTex }),
     );
-    front.position.set(0, 3.7, 0.79);
+    front.position.set(0, 3.7, torsoD / 2 + 0.02);
     root.add(front);
   }
 
-  // Cabeça cilíndrica LEGO
+  // Cabeça com rosto pixel-art expressivo
   const head = new THREE.Group();
-  head.position.y = 5.9;
-  const skull = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 1.85, 16), skinMat);
-  const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.35, 12), skinMat);
-  stud.position.y = 1.05;
-  head.add(skull, stud);
+  head.position.y = 5.95;
+  const headR = isFem ? 0.98 : 1.05;
+  const skull = new THREE.Mesh(
+    new THREE.CylinderGeometry(headR, headR, 1.85, 20),
+    skinMat,
+  );
+  head.add(skull);
 
-  // Olhos + Sorriso
-  const eyeGeo = new THREE.SphereGeometry(0.13, 8, 8);
-  const eyeL = new THREE.Mesh(eyeGeo, darkMat);
-  eyeL.position.set(-0.36, 0.15, 0.98);
-  const eyeR = new THREE.Mesh(eyeGeo, darkMat);
-  eyeR.position.set(0.36, 0.15, 0.98);
-  head.add(eyeL, eyeR);
-
-  if (def.glasses || def.sunglasses) {
-    const lensMat = new THREE.MeshStandardMaterial({
-      color: def.sunglasses ? 0x09090b : 0xbae6fd,
-      roughness: 0.15,
-      metalness: 0.5,
-      transparent: !def.sunglasses,
-      opacity: def.sunglasses ? 1 : 0.45,
-    });
-    const lensGeo = new THREE.BoxGeometry(0.56, 0.38, 0.14);
-    const l1 = new THREE.Mesh(lensGeo, lensMat);
-    l1.position.set(-0.38, 0.18, 1.06);
-    const l2 = new THREE.Mesh(lensGeo, lensMat);
-    l2.position.set(0.38, 0.18, 1.06);
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.1), darkMat);
-    bridge.position.set(0, 0.22, 1.06);
-    head.add(l1, l2, bridge);
+  // Stud LEGO no topo APENAS se for careca ou com entradas (nunca atravessando cabelo!)
+  if (def.hairStyle === 'bald' || def.hairStyle === 'receding' || def.hairStyle === 'headband') {
+    const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.32, 12), skinMat);
+    stud.position.y = 1.04;
+    head.add(stud);
   }
 
-  // Barba
-  if (def.beard === 'full' || def.beard === 'trimmed') {
-    const beard = new THREE.Mesh(
-      new THREE.BoxGeometry(1.55, def.beard === 'full' ? 0.78 : 0.62, 0.45),
-      beardMat,
-    );
-    beard.position.set(0, -0.52, 0.85);
-    head.add(beard);
-  } else if (def.beard === 'long') {
-    const beard = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.25, 0.45), beardMat);
-    beard.position.set(0, -0.78, 0.85);
-    head.add(beard);
-  } else if (def.beard === 'stubble') {
-    const stubble = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.07, 1.07, 0.55, 16, 1, false, -Math.PI * 0.45, Math.PI * 0.9),
-      beardMat,
-    );
-    stubble.position.set(0, -0.55, 0.04);
-    head.add(stubble);
+  // Rosto Pixel-Art frontal
+  const faceTex = makePixelFaceTexture(def);
+  const facePlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(headR * 1.65, 1.65),
+    new THREE.MeshBasicMaterial({ map: faceTex }),
+  );
+  facePlate.position.set(0, -0.02, headR - 0.01);
+  head.add(facePlate);
+
+  // Brincos prateados (Sinarae / Monique)
+  if (def.earrings) {
+    const earMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.2 });
+    const eL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), earMat);
+    eL.scale.set(0.7, 1.35, 0.7);
+    eL.position.set(-headR - 0.08, -0.32, 0.1);
+    const eR = eL.clone();
+    eR.position.x = headR + 0.08;
+    head.add(eL, eR);
   }
 
-  // Cabelos / Gorro / Faixa
+  // Barba 3D (para barbas longas/cheias)
+  if (def.beard === 'long') {
+    const beard = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.95, 0.42), beardMat);
+    beard.position.set(0, -0.95, headR - 0.12);
+    head.add(beard);
+  }
+
+  // Cabelos (cobrindo totalmente o topo quando há cabelo — zero calvície!)
   if (def.hairStyle === 'short') {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.55, 16), hairMat);
-    cap.position.y = 0.78;
-    head.add(cap);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(headR + 0.09, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      hairMat,
+    );
+    dome.position.y = 0.55;
+    const back = new THREE.Mesh(
+      new THREE.CylinderGeometry(headR + 0.07, headR + 0.07, 0.9, 18, 1, false, Math.PI * 0.5, Math.PI),
+      hairMat,
+    );
+    back.position.y = 0.25;
+    head.add(dome, back);
   } else if (def.hairStyle === 'wavy') {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.12, 0.65, 16), hairMat);
-    cap.position.y = 0.82;
-    const tuft = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.45, 0.75), hairMat);
-    tuft.position.set(0, 1.05, 0.45);
-    head.add(cap, tuft);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(headR + 0.12, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      hairMat,
+    );
+    dome.position.y = 0.58;
+    const tuft = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.52, 0.85), hairMat);
+    tuft.position.set(0, 1.05, 0.35);
+    head.add(dome, tuft);
   } else if (def.hairStyle === 'receding') {
     const sideBack = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.1, 1.1, 0.7, 16, 1, false, Math.PI * 0.35, Math.PI * 1.3),
+      new THREE.CylinderGeometry(headR + 0.05, headR + 0.05, 0.72, 16, 1, false, Math.PI * 0.38, Math.PI * 1.24),
       hairMat,
     );
     sideBack.position.y = 0.35;
     head.add(sideBack);
   } else if (def.hairStyle === 'long') {
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 0.6, 16), hairMat);
-    top.position.y = 0.78;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.55, 0.95), hairMat);
-    back.position.set(0, -0.3, -0.58);
-    head.add(top, back);
+    // Cabelo feminino cheio cobrindo todo o topo + laterais + costas + franja suave
+    const crown = new THREE.Mesh(
+      new THREE.SphereGeometry(headR + 0.14, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      hairMat,
+    );
+    crown.position.y = 0.55;
+    const backHair = new THREE.Mesh(new THREE.BoxGeometry(2.28, 2.75, 1.05), hairMat);
+    backHair.position.set(0, -0.35, -0.42);
+    const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.44, 2.3, 0.95), hairMat);
+    sideL.position.set(-headR - 0.06, -0.25, 0.15);
+    const sideR = sideL.clone();
+    sideR.position.x = headR + 0.06;
+    const bangs = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.38, 0.5), hairMat);
+    bangs.position.set(0, 0.88, headR - 0.12);
+    head.add(crown, backHair, sideL, sideR, bangs);
   } else if (def.hairStyle === 'ponytail') {
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 0.6, 16), hairMat);
-    top.position.y = 0.78;
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 1.4, 10), hairMat);
-    tail.position.set(0, -0.4, -1.15);
-    tail.rotation.x = 0.25;
-    head.add(top, tail);
+    const crown = new THREE.Mesh(
+      new THREE.SphereGeometry(headR + 0.13, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      hairMat,
+    );
+    crown.position.y = 0.55;
+    const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.5, 0.8), hairMat);
+    sideL.position.set(-headR - 0.04, 0.05, 0.1);
+    const sideR = sideL.clone();
+    sideR.position.x = headR + 0.04;
+    const bangs = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.36, 0.45), hairMat);
+    bangs.position.set(0, 0.86, headR - 0.12);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.22, 1.55, 10), hairMat);
+    tail.position.set(0, -0.45, -1.12);
+    tail.rotation.x = 0.28;
+    head.add(crown, sideL, sideR, bangs, tail);
   } else if (def.hairStyle === 'beanie') {
     const beanie = new THREE.Mesh(
-      new THREE.SphereGeometry(1.18, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      new THREE.SphereGeometry(headR + 0.14, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
       darkMat,
     );
-    beanie.position.y = 0.48;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.16, 8, 20), darkMat);
+    beanie.position.y = 0.52;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(headR + 0.08, 0.16, 8, 20), darkMat);
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.55;
+    rim.position.y = 0.56;
     head.add(beanie, rim);
   } else if (def.hairStyle === 'headband') {
     const band = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.13, 1.13, 0.35, 16),
+      new THREE.CylinderGeometry(headR + 0.08, headR + 0.08, 0.36, 18),
       new THREE.MeshStandardMaterial({ color: 0xec4899 }),
     );
-    band.position.y = 0.56;
+    band.position.y = 0.58;
     const stripe = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.15, 1.15, 0.12, 16),
+      new THREE.CylinderGeometry(headR + 0.1, headR + 0.1, 0.12, 18),
       new THREE.MeshStandardMaterial({ color: 0x06b6d4 }),
     );
-    stripe.position.y = 0.56;
+    stripe.position.y = 0.58;
     head.add(band, stripe);
   }
   root.add(head);
 
   // Braços + Mãos LEGO (pivô nos ombros y = 4.7)
+  const armW = isFem ? 0.72 : 0.85;
   const makeArm = (xOff: number) => {
     const piv = new THREE.Group();
     piv.position.set(xOff, 4.7, 0);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.05, 0.95), shirtMat);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(armW, 2.05, 0.9), shirtMat);
     arm.position.y = -0.92;
     if (def.retroTracksuit) {
       const band = new THREE.Mesh(
@@ -548,14 +704,15 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
       band.position.y = -1.75;
       piv.add(band);
     }
-    const hand = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.42, 12), skinMat);
+    const hand = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.42, 12), skinMat);
     hand.position.y = -2.08;
     piv.add(arm, hand);
     root.add(piv);
     return piv;
   };
-  const leftArm = makeArm(-1.82);
-  const rightArm = makeArm(1.82);
+  const armOffset = torsoW / 2 + armW / 2 + 0.04;
+  const leftArm = makeArm(-armOffset);
+  const rightArm = makeArm(armOffset);
 
   // Prop exclusivo (ou Oncinha do lado do Ray!)
   if (def.prop === 'oncinha') {
@@ -571,6 +728,109 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
   return { root, leftArm, rightArm, leftLeg, rightLeg, head };
 }
 
+/** Cria uma prévia 3D interativa (arrastar para girar 360°) dentro de um container HTML. */
+export function mountKanbanCharacterPreview(
+  container: HTMLElement,
+  initialCharId: string,
+): { setCharacter: (charId: string) => void; dispose: () => void } {
+  const width = 220;
+  const height = 250;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+  camera.position.set(0, 4.2, 11.5);
+  camera.lookAt(0, 3.4, 0);
+
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  renderer.setSize(width, height);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;cursor:grab;';
+  container.innerHTML = '';
+  container.appendChild(renderer.domElement);
+
+  const amb = new THREE.AmbientLight(0xffffff, 1.35);
+  const key = new THREE.DirectionalLight(0xffffff, 1.15);
+  key.position.set(4, 9, 8);
+  const rim = new THREE.DirectionalLight(0x38bdf8, 0.65);
+  rim.position.set(-5, 4, -6);
+  scene.add(amb, key, rim);
+
+  // Pedestal neon
+  const ped = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.3, 2.5, 0.22, 24),
+    new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.28 }),
+  );
+  ped.position.y = -0.11;
+  scene.add(ped);
+
+  let currentRig: LegoRig | null = null;
+  let yaw = 0.25;
+  let dragging = false;
+  let lastX = 0;
+
+  const setCharacter = (charId: string) => {
+    if (currentRig) {
+      scene.remove(currentRig.root);
+    }
+    const chars = getKanbanCharacters();
+    const def = chars.find((c) => c.id === charId) ?? chars[0];
+    currentRig = buildLegoCharacterMesh(def);
+    // Centraliza o Ray + oncinha na prévia
+    if (def.prop === 'oncinha') {
+      currentRig.root.position.x = -0.8;
+      currentRig.root.scale.setScalar(0.85);
+    }
+    scene.add(currentRig.root);
+  };
+
+  setCharacter(initialCharId);
+
+  const onDown = (e: PointerEvent) => {
+    dragging = true;
+    lastX = e.clientX;
+    renderer.domElement.style.cursor = 'grabbing';
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    lastX = e.clientX;
+    yaw += dx * 0.015;
+  };
+  const onUp = () => {
+    dragging = false;
+    renderer.domElement.style.cursor = 'grab';
+  };
+
+  renderer.domElement.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+
+  let disposed = false;
+  let rafId = 0;
+  const animate = () => {
+    if (disposed) return;
+    if (!dragging) yaw += 0.008;
+    if (currentRig) {
+      currentRig.root.rotation.y = yaw;
+    }
+    renderer.render(scene, camera);
+    rafId = requestAnimationFrame(animate);
+  };
+  animate();
+
+  return {
+    setCharacter,
+    dispose: () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      renderer.domElement.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      renderer.dispose();
+    },
+  };
+}
+
 /** Constrói a oncinha LEGO 3D ao lado do personagem Ray. */
 function buildLegoOncinha(): THREE.Group {
   const g = new THREE.Group();
@@ -578,14 +838,12 @@ function buildLegoOncinha(): THREE.Group {
   const chestMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 });
   const spotMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.7 });
 
-  // Corpo sentado/em pé estilo LEGO
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 2.2), furMat);
   body.position.set(0, 1.5, 0);
   const chest = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 0.25), chestMat);
   chest.position.set(0, 1.45, 1.08);
   g.add(body, chest);
 
-  // Patinhas
   const legGeo = new THREE.BoxGeometry(0.45, 1.0, 0.45);
   [
     [-0.45, 0.5, 0.75],
@@ -598,7 +856,6 @@ function buildLegoOncinha(): THREE.Group {
     g.add(leg);
   });
 
-  // Cabeça + focinho + orelhas
   const head = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.2, 1.25), furMat);
   head.position.set(0, 2.75, 0.85);
   const snout = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.45, 0.45), chestMat);
@@ -621,7 +878,6 @@ function buildLegoOncinha(): THREE.Group {
   eyeR.position.set(0.34, 2.86, 1.48);
   g.add(head, snout, nose, earL, earR, eyeL, eyeR);
 
-  // Pintinhas da onça
   const spotGeo = new THREE.BoxGeometry(0.22, 0.22, 0.08);
   [
     [-0.72, 1.7, 0.4],
@@ -637,7 +893,6 @@ function buildLegoOncinha(): THREE.Group {
     g.add(sp);
   });
 
-  // Rabinho
   const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.5, 8), furMat);
   tail.position.set(0, 1.85, -1.35);
   tail.rotation.x = -0.65;
@@ -841,7 +1096,6 @@ function buildLegoProp(prop: LegoPropType): THREE.Group {
     );
     g.add(sh);
   } else {
-    // cert
     const tex = makeFlatTexture((ctx, w, h) => {
       ctx.fillStyle = '#f8fafc';
       ctx.fillRect(0, 0, w, h);
