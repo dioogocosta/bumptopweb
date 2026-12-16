@@ -4,6 +4,7 @@
  * Usa DOM direto p/ M0; pode migrar p/ Preact quando a UI crescer.
  */
 import { t } from '@core/i18n/i18n';
+import { getKanbanCharacters, saveKanbanCharacterNames } from '../game/kanbanCharacters';
 import { THEMES } from '@core/theme/theme';
 import { NOTE_COLORS, computeReminder, noteTextToHtml } from '@core/util/notes';
 import {
@@ -3533,6 +3534,10 @@ export class DomOverlay implements IOverlay {
       }) => Promise<{ room?: TronOnlineRoom; error?: string }>;
       onPollOnlineRoom?: (code: string) => Promise<TronOnlineRoom | null>;
       onStartOnlineRoom?: (code: string) => Promise<TronOnlineRoom | null>;
+      kanbanOpts?: {
+        isFndeLoggedIn: boolean;
+        onStartKanban: (characterId: string) => void;
+      };
     },
   ): void {
     const existing = this.root.querySelector('.tron-grid-modal');
@@ -3659,14 +3664,35 @@ export class DomOverlay implements IOverlay {
     const grid = document.createElement('div');
     grid.className = 'tron-quadrants';
     const quads = [
-      { id: 'q1', title: t('ui.tron.q1Title'), desc: t('ui.tron.q1Desc'), active: true },
-      { id: 'q2', title: t('ui.tron.q2Title'), desc: t('ui.tron.comingSoon'), active: false },
-      { id: 'q3', title: t('ui.tron.q3Title'), desc: t('ui.tron.comingSoon'), active: false },
-      { id: 'q4', title: t('ui.tron.q4Title'), desc: t('ui.tron.comingSoon'), active: false },
+      { id: 'q1', title: t('ui.tron.q1Title'), desc: t('ui.tron.q1Desc'), selectable: true },
+      { id: 'q2', title: t('ui.tron.q2Title'), desc: 'Mover demandas no Kanban 3D (Conta FNDE)', selectable: true },
+      { id: 'q3', title: t('ui.tron.q3Title'), desc: t('ui.tron.comingSoon'), selectable: false },
+      { id: 'q4', title: t('ui.tron.q4Title'), desc: t('ui.tron.comingSoon'), selectable: false },
     ];
+    let selectedQuad: 'q1' | 'q2' = 'q1';
+    const quadEls: Record<string, HTMLDivElement> = {};
+    const tronBody = document.createElement('div');
+    const kanbanBody = document.createElement('div');
+    kanbanBody.style.display = 'none';
+
+    const syncQuadUi = () => {
+      for (const q of quads) {
+        const el = quadEls[q.id];
+        if (!el) continue;
+        if (!q.selectable) {
+          el.className = 'tron-quadrant locked';
+        } else {
+          el.className = q.id === selectedQuad ? 'tron-quadrant active' : 'tron-quadrant';
+          el.style.cursor = 'pointer';
+        }
+      }
+      tronBody.style.display = selectedQuad === 'q1' ? '' : 'none';
+      kanbanBody.style.display = selectedQuad === 'q2' ? '' : 'none';
+    };
+
     for (const q of quads) {
       const qEl = document.createElement('div');
-      qEl.className = q.active ? 'tron-quadrant active' : 'tron-quadrant locked';
+      quadEls[q.id] = qEl;
       const qTitle = document.createElement('div');
       qTitle.className = 'tron-quadrant-title';
       qTitle.textContent = q.title;
@@ -3674,15 +3700,111 @@ export class DomOverlay implements IOverlay {
       qDesc.className = 'tron-quadrant-desc';
       qDesc.textContent = q.desc;
       qEl.append(qTitle, qDesc);
+      if (q.selectable) {
+        qEl.addEventListener('click', () => {
+          selectedQuad = q.id as 'q1' | 'q2';
+          syncQuadUi();
+        });
+      }
       grid.appendChild(qEl);
     }
     card.appendChild(grid);
+    card.appendChild(tronBody);
+    card.appendChild(kanbanBody);
+    syncQuadUi();
+
+    // --- Conteúdo do Quadrante 2: Kanban Rush 3D (FNDE) ---
+    let selectedKanbanChar = getKanbanCharacters()[0]?.id ?? 'diogo';
+    const renderKanbanBody = () => {
+      kanbanBody.innerHTML = '';
+      if (!opts?.kanbanOpts?.isFndeLoggedIn) {
+        const lockBox = document.createElement('div');
+        lockBox.style.cssText =
+          'margin-top:14px;padding:18px;border-radius:12px;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.45);color:#fecdd3;text-align:center;font-size:13px;line-height:1.5;';
+        lockBox.innerHTML =
+          '<div style="font-size:26px;margin-bottom:6px;">🔒</div><strong>Acesso restrito à conta FNDE / Taiga</strong><br/>Faça login com sua conta FNDE para escolher um personagem 3D e acessar a área de configuração.';
+        kanbanBody.appendChild(lockBox);
+        return;
+      }
+
+      const topRow = document.createElement('div');
+      topRow.style.cssText =
+        'display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 8px;';
+      const lbl = document.createElement('div');
+      lbl.className = 'tron-pick-label';
+      lbl.style.margin = '0';
+      lbl.textContent = 'Escolha seu Personagem (Equipe FNDE LEGO 3D)';
+
+      const cfgBtn = document.createElement('button');
+      cfgBtn.type = 'button';
+      cfgBtn.textContent = '⚙️ Configurar Personagens (Root FNDE)';
+      cfgBtn.style.cssText =
+        'padding:6px 10px;border-radius:8px;border:1px solid rgba(56,189,248,0.45);background:rgba(14,165,233,0.18);color:#bae6fd;font-size:12px;font-weight:600;cursor:pointer;';
+      cfgBtn.addEventListener('click', () => {
+        this.showKanbanCharactersConfigModal(() => renderKanbanBody());
+      });
+      topRow.append(lbl, cfgBtn);
+      kanbanBody.appendChild(topRow);
+
+      const charsGrid = document.createElement('div');
+      charsGrid.style.cssText =
+        'display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-height:220px;overflow-y:auto;padding:4px 2px;';
+
+      const chars = getKanbanCharacters();
+      chars.forEach((ch) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isSel = ch.id === selectedKanbanChar;
+        const hex = `#${ch.shirt.toString(16).padStart(6, '0')}`;
+        btn.style.cssText = [
+          'display:flex',
+          'flex-direction:column',
+          'align-items:flex-start',
+          'gap:3px',
+          'padding:8px 10px',
+          'border-radius:10px',
+          `border:1.5px solid ${isSel ? '#38bdf8' : 'rgba(148,163,184,0.25)'}`,
+          `background:${isSel ? 'rgba(56,189,248,0.18)' : 'rgba(15,23,42,0.75)'}`,
+          'color:#f8fafc',
+          'text-align:left',
+          'cursor:pointer',
+        ].join(';');
+        btn.innerHTML =
+          `<div style="display:flex;align-items:center;gap:6px;width:100%;">` +
+          `<span style="width:12px;height:12px;border-radius:3px;background:${hex};border:1px solid #fff;flex-shrink:0;"></span>` +
+          `<strong style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ch.name}</strong>` +
+          `</div>` +
+          `<span style="font-size:10px;color:#94a3b8;line-height:1.2;">${ch.roleHint}</span>`;
+        btn.addEventListener('click', () => {
+          selectedKanbanChar = ch.id;
+          renderKanbanBody();
+        });
+        charsGrid.appendChild(btn);
+      });
+      kanbanBody.appendChild(charsGrid);
+
+      const kFooter = document.createElement('div');
+      kFooter.className = 'tron-grid-footer';
+      kFooter.style.marginTop = '12px';
+      const kStartBtn = document.createElement('button');
+      kStartBtn.type = 'button';
+      kStartBtn.className = 'tron-start-btn';
+      kStartBtn.textContent = '▶ Iniciar Kanban Rush 3D';
+      kStartBtn.addEventListener('click', () => {
+        const chosenId = selectedKanbanChar;
+        cleanup();
+        opts?.kanbanOpts?.onStartKanban(chosenId);
+      });
+      kFooter.appendChild(kStartBtn);
+      kanbanBody.appendChild(kFooter);
+    };
+    renderKanbanBody();
 
     // Seleção de Moto (Azul ou Vermelha)
     const pickLabel = document.createElement('div');
     pickLabel.className = 'tron-pick-label';
     pickLabel.textContent = t('ui.tron.pickBike');
-    card.appendChild(pickLabel);
+    tronBody.appendChild(pickLabel);
 
     const bikeSvg = (hex: string) =>
       `<svg viewBox="0 0 120 48" width="112" height="44" fill="none" aria-hidden="true">` +
@@ -3714,7 +3836,7 @@ export class DomOverlay implements IOverlay {
     const blueBtn = makeBikeBtn('blue', t('ui.tron.bikeBlue'), '#00d2ff');
     const redBtn = makeBikeBtn('red', t('ui.tron.bikeRed'), '#ff2a55');
     bikesRow.append(blueBtn, redBtn);
-    card.appendChild(bikesRow);
+    tronBody.appendChild(bikesRow);
 
     // Seletor 1P / 2P Local (Desktop) / Multiplayer Online (Logados)
     let splitWrap: HTMLDivElement | null = null;
@@ -3746,7 +3868,7 @@ export class DomOverlay implements IOverlay {
     onlineBtn.className = 'tron-mode-btn';
     onlineBtn.textContent = `🌐 ${t('ui.tron.modeOnline')}`;
     modeRow.appendChild(onlineBtn);
-    card.appendChild(modeRow);
+    tronBody.appendChild(modeRow);
 
     if (isDesktop) {
       splitWrap = document.createElement('div');
@@ -3779,11 +3901,11 @@ export class DomOverlay implements IOverlay {
       });
       splitRow.append(vBtn, hBtn);
       splitWrap.append(splitLbl, splitRow);
-      card.appendChild(splitWrap);
+      tronBody.appendChild(splitWrap);
     }
 
     // Objetivo
-    card.appendChild(obj);
+    tronBody.appendChild(obj);
 
     // Painel Multiplayer Online
     onlineWrap = document.createElement('div');
@@ -3977,7 +4099,7 @@ export class DomOverlay implements IOverlay {
         });
       });
     }
-    card.appendChild(onlineWrap);
+    tronBody.appendChild(onlineWrap);
 
     const footer = document.createElement('div');
     footer.className = 'tron-grid-footer';
@@ -4021,7 +4143,7 @@ export class DomOverlay implements IOverlay {
       rankingBox.className = 'tron-ranking-box';
       soloRankingBox = rankingBox;
       soloExtrasWrap.appendChild(rankingBox);
-      card.appendChild(soloExtrasWrap);
+      tronBody.appendChild(soloExtrasWrap);
       if (opts.loadRanking) {
         void opts.loadRanking().then((data) => {
           if (data?.me?.nickname) {
@@ -4050,6 +4172,95 @@ export class DomOverlay implements IOverlay {
       onStart(chosen, nick, mode, split, undefined);
     });
     footer.appendChild(startBtn);
+    tronBody.appendChild(footer);
+
+    m.appendChild(card);
+    this.root.appendChild(m);
+  }
+
+  /** Área Root FNDE para renomear e salvar os 14 personagens LEGO 3D do Kanban Rush. */
+  showKanbanCharactersConfigModal(onSaved?: () => void): void {
+    const existing = this.root.querySelector('.kanban-cfg-modal');
+    if (existing) existing.remove();
+
+    const m = document.createElement('div');
+    m.className = 'tron-grid-modal kanban-cfg-modal';
+    m.style.pointerEvents = 'auto';
+    m.style.zIndex = '1150';
+
+    const card = document.createElement('div');
+    card.className = 'tron-grid-card';
+    card.style.maxWidth = '560px';
+    card.style.pointerEvents = 'auto';
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    const cleanup = () => m.remove();
+    m.addEventListener('click', (e) => {
+      if (e.target === m) cleanup();
+    });
+
+    const header = document.createElement('div');
+    header.className = 'tron-grid-header';
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('h2');
+    title.className = 'tron-grid-title';
+    title.textContent = '⚙️ Configuração Root — Personagens FNDE';
+    const sub = document.createElement('p');
+    sub.className = 'tron-grid-sub';
+    sub.textContent = 'Defina os nomes dos 14 personagens 3D da equipe e salve.';
+    titleWrap.append(title, sub);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'boxes-close';
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', cleanup);
+    header.append(titleWrap, closeBtn);
+    card.appendChild(header);
+
+    const list = document.createElement('div');
+    list.style.cssText =
+      'display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:360px;overflow-y:auto;margin:12px 0;padding:4px 2px;';
+
+    const inputs: Record<string, HTMLInputElement> = {};
+    for (const ch of getKanbanCharacters()) {
+      const row = document.createElement('div');
+      row.style.cssText =
+        'display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:8px;background:rgba(15,23,42,0.75);border:1px solid rgba(56,189,248,0.22);';
+      const lbl = document.createElement('label');
+      lbl.style.cssText = 'font-size:11px;color:#94a3b8;';
+      lbl.textContent = ch.roleHint;
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.maxLength = 24;
+      inp.value = ch.name;
+      inp.className = 'tron-nick-input';
+      inp.style.width = '100%';
+      inputs[ch.id] = inp;
+      row.append(lbl, inp);
+      list.appendChild(row);
+    }
+    card.appendChild(list);
+
+    const footer = document.createElement('div');
+    footer.className = 'tron-grid-footer';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'tron-start-btn';
+    saveBtn.textContent = '💾 Salvar Nomes';
+    saveBtn.addEventListener('click', () => {
+      const map: Record<string, string> = {};
+      for (const [id, inp] of Object.entries(inputs)) {
+        const val = inp.value.trim();
+        if (val) map[id] = val;
+      }
+      saveKanbanCharacterNames(map);
+      this.toast('Nomes dos personagens salvos!');
+      cleanup();
+      onSaved?.();
+    });
+    footer.appendChild(saveBtn);
     card.appendChild(footer);
 
     m.appendChild(card);

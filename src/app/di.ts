@@ -2407,6 +2407,55 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           onJoinOnlineRoom: (p) => joinTronRoom({ ...p, auth: mpAuth }),
           onPollOnlineRoom: (code) => fetchTronRoom(code, mpAuth),
           onStartOnlineRoom: (code) => startTronRoom(code, mpAuth),
+          kanbanOpts: {
+            isFndeLoggedIn: Boolean(taigaMe),
+            onStartKanban: (characterId) => {
+              const wasInBuilding = buildingView.isVisible();
+              const boxId = world.getCurrentBoxId();
+              const prevShowNames = world.isShowNames();
+
+              const launchKanban = () => {
+                if (activeTronGame || launchingTron) return;
+                launchingTron = true;
+                overlayRoot.style.display = 'none';
+                if (prevShowNames) world.setShowNames(false);
+                const prevPersistLocked = persistLocked;
+                persistLocked = true;
+                void import('../game/KanbanGameView')
+                  .then(({ KanbanGameView }) => {
+                    if (activeTronGame) activeTronGame.dispose();
+                    activeTronGame = new KanbanGameView({
+                      parent: document.body || sceneRoot,
+                      renderer,
+                      world,
+                      boxId,
+                      characterId,
+                      onExit: () => {
+                        activeTronGame?.dispose();
+                        activeTronGame = null;
+                        launchingTron = false;
+                        persistLocked = prevPersistLocked;
+                        overlayRoot.style.display = '';
+                        if (prevShowNames) world.setShowNames(true);
+                        if (wasInBuilding) buildingView.show();
+                      },
+                    });
+                  })
+                  .catch(() => {
+                    persistLocked = prevPersistLocked;
+                  })
+                  .finally(() => {
+                    launchingTron = false;
+                  });
+              };
+
+              if (wasInBuilding) {
+                buildingView.hide(launchKanban);
+              } else {
+                launchKanban();
+              }
+            },
+          },
         },
       );
     })();
