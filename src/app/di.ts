@@ -2096,7 +2096,10 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     const raw = (e as CustomEvent).detail as
       | string
       | { type?: string; project?: string; projectName?: string; sprintId?: number; sprintName?: string };
-    const type = (typeof raw === 'string' ? raw : raw?.type) || 'comum';
+    const rawType = (typeof raw === 'string' ? raw : raw?.type) || 'comum';
+    const isTpl = rawType.startsWith('tpl:');
+    const tplKind = isTpl ? (rawType.slice(4) as 'negocio' | 'taiga' | 'personal') : null;
+    const type = isTpl ? 'comum' : rawType;
     const project = typeof raw === 'string' ? '' : (raw?.project ?? '');
     const projectName = typeof raw === 'string' ? '' : (raw?.projectName ?? '');
     const sprintId = typeof raw === 'string' ? undefined : raw?.sprintId;
@@ -2105,7 +2108,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     const n = world.listBoxes().length;
     let boxName = t('ui.boxNewName', { n });
     const refTitle = projectName || project;
-    if (type === 'backlog' && refTitle) {
+    if (tplKind === 'negocio') {
+      boxName = `Negócio ${n}`;
+    } else if (tplKind === 'taiga') {
+      boxName = refTitle ? `Taiga · ${refTitle}` : `Taiga ${n}`;
+    } else if (tplKind === 'personal') {
+      boxName = `Pessoal ${n}`;
+    } else if (type === 'backlog' && refTitle) {
       boxName = `Backlog ${refTitle}`;
     } else if (type === 'sprint' && refTitle) {
       boxName = sprintName ? `${sprintName} - ${refTitle}` : `Sprint ${refTitle}`;
@@ -2117,11 +2126,19 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       type as 'comum' | 'root' | 'kanban' | 'backlog' | 'sprint',
       project,
     );
+    if (project && tplKind === 'taiga') box.taigaProject = project;
     if (sprintId !== undefined) {
       box.taigaSprintId = sprintId;
     }
     if (sprintName) {
       box.taigaSprintName = sprintName;
+    }
+    if (tplKind) {
+      world.applyBoxTemplate(box.id, tplKind);
+      blueprint.sync(world);
+    } else if (type === 'sprint' || type === 'backlog') {
+      world.applyBoxTemplate(box.id, 'taiga');
+      blueprint.sync(world);
     }
     // PR4.16 â€” caixa nova fora da visÃ£o atual (pessoal Ã— trabalho)? A visÃ£o
     // acompanha para a pessoa ver o que acabou de criar.
@@ -2143,8 +2160,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     void repo.saveScene(world.toSnapshot()).catch(() => {});
     void flushCloudSyncNow();
     reopenBoxesPanel();
-    void syncBacklog(box.id); // PR4.5 — backlog: puxa as stories na criação
-    void syncSprint(box.id);  // PR4.6/4.9 — sprint: puxa stories da sprint selecionada/ativa na criação
+    world.flyToBox(box.id);
+    if ((tplKind === 'taiga' || type === 'sprint' || type === 'backlog') && project) {
+      void loadTaigaBoardIntoBox(box.id, project, sprintId);
+    } else {
+      void syncBacklog(box.id);
+      void syncSprint(box.id);
+    }
   });
   overlayRoot.addEventListener('boxrename', (e) => {
     const { id, name } = (e as CustomEvent).detail as { id: string; name: string };

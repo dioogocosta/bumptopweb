@@ -269,11 +269,12 @@ export class World {
     this.roomsCreated.add(box.id);
     this.deps.physics.createRoom(this.roomOf(box));
     this.deps.renderer.addRoom(this.roomOf(box));
-    // PR4.3 — visual especial do tipo (raias Kanban / dashboard Root)
-    this.deps.renderer.setRoomType(this.roomOf(box), box.type);
-    // PR4.6 — sprint/kanban com lanes customizadas restauradas do snapshot
-    if ((box.type === 'kanban' || box.type === 'sprint') && box.kanbanLanes?.length) {
-      this.deps.renderer.setRoomLanes(this.roomOf(box), box.kanbanLanes);
+    // PR4.3 — visual especial do tipo (raias Kanban / dashboard Root); não sobrescreve plantas procedurais
+    if (!box.rooms || box.rooms.length === 0) {
+      this.deps.renderer.setRoomType(this.roomOf(box), box.type);
+      if ((box.type === 'kanban' || box.type === 'sprint') && box.kanbanLanes?.length) {
+        this.deps.renderer.setRoomLanes(this.roomOf(box), box.kanbanLanes);
+      }
     }
   }
 
@@ -518,6 +519,8 @@ export class World {
     box.category = template;
     box.walls = [];
     box.rooms = [];
+    // Limpa raias antigas de 3 colunas se existirem
+    this.deps.renderer.setRoomType(this.roomOf(box), 'comum');
     // Limpa links de salas antigas desta caixa
     const prefix = `${boxId}:`;
     for (const [lid, l] of this.links) {

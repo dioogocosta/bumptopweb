@@ -1190,6 +1190,17 @@ export class DomOverlay implements IOverlay {
     this.boxesType.appendChild(optKanban);
     this.boxesType.appendChild(optBacklog);
     this.boxesType.appendChild(optSprint);
+    const mkTplOpt = (val: string, label: string) => {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = label;
+      return o;
+    };
+    this.boxesType.append(
+      mkTplOpt('tpl:negocio', '💼 Negócio (6 Etapas TRON)'),
+      mkTplOpt('tpl:taiga', '📋 Taiga (Épicos / Sprint TRON)'),
+      mkTplOpt('tpl:personal', '🏠 Pessoal (Família / Saúde)'),
+    );
     head.appendChild(this.boxesType);
     // PR4.5/4.6 — slug do projeto Taiga (aparece quando tipo = backlog ou sprint)
     this.boxesProject = document.createElement('input');
@@ -1210,7 +1221,7 @@ export class DomOverlay implements IOverlay {
     this.boxesSprint.innerHTML = '<option value="">Sprint ativa (automática)</option>';
 
     const updateSprintsForProject = async () => {
-      if (this.boxesType?.value !== 'sprint' || !this.boxesSprint) return;
+      if ((this.boxesType?.value !== 'sprint' && this.boxesType?.value !== 'tpl:taiga') || !this.boxesSprint) return;
       const slug = (this.boxesProject?.value ?? '').trim();
       if (!slug) {
         this.boxesSprint.innerHTML = '<option value="">Sprint ativa (automática)</option>';
@@ -1239,11 +1250,11 @@ export class DomOverlay implements IOverlay {
 
     this.boxesType.addEventListener('change', () => {
       const type = this.boxesType?.value;
-      const needsSlug = type === 'backlog' || type === 'sprint';
+      const needsSlug = type === 'backlog' || type === 'sprint' || type === 'tpl:taiga';
       this.boxesProject!.style.display = needsSlug ? '' : 'none';
-      if (this.boxesSprint) this.boxesSprint.style.display = type === 'sprint' ? '' : 'none';
+      if (this.boxesSprint) this.boxesSprint.style.display = (type === 'sprint' || type === 'tpl:taiga') ? '' : 'none';
       if (needsSlug && !dl.childElementCount) void this.fillProjectDatalist(dl);
-      if (type === 'sprint') void updateSprintsForProject();
+      if (type === 'sprint' || type === 'tpl:taiga') void updateSprintsForProject();
     });
     this.boxesProject.addEventListener('change', () => void updateSprintsForProject());
     this.boxesProject.addEventListener('input', () => {
@@ -1264,7 +1275,7 @@ export class DomOverlay implements IOverlay {
     add.setAttribute('aria-label', t('ui.boxesAdd'));
     add.addEventListener('click', () => {
       const type = this.boxesType?.value || 'comum';
-      const needsSlug = type === 'backlog' || type === 'sprint';
+      const needsSlug = type === 'backlog' || type === 'sprint' || type === 'tpl:taiga';
       const project = needsSlug ? (this.boxesProject?.value ?? '').trim() : '';
       const matchedProj = this.cachedProjects.find(
         (p) => p.slug.toLowerCase() === project.toLowerCase() || p.name.toLowerCase() === project.toLowerCase(),
