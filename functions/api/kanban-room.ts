@@ -149,6 +149,11 @@ function sanitizeNick(raw: unknown, fallback: string): string {
   return clean.length >= 2 ? clean : fallback.slice(0, 20);
 }
 
+function resolvePlayerId(baseUserId: string, request: Request): string {
+  const cid = request.headers.get('X-Client-Id')?.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  return cid ? `${baseUserId}:${cid}` : baseUserId;
+}
+
 function computeStandings(players: KanbanRoomPlayer[]) {
   const ordered = [...players].sort((a, b) => {
     if (b.placedCount !== a.placedCount) return b.placedCount - a.placedCount;
@@ -276,6 +281,7 @@ export const onRequestGet = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     await ensureSchema(db);
     const user = await resolveLoggedUser(db, ctx.request);
     if (!user) return json({ error: 'AUTH_REQUIRED' }, 401);
+    const playerId = resolvePlayerId(user.userId, ctx.request);
 
     const url = new URL(ctx.request.url);
     const code = (url.searchParams.get('code') || '').trim();
@@ -289,9 +295,9 @@ export const onRequestGet = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     const sinceVoice = Number(url.searchParams.get('sinceVoice') || 0);
     const voiceChunks =
       Number(row.voice_enabled) === 1
-        ? await loadRecentVoiceChunks(db, code, user.userId, sinceVoice, now)
+        ? await loadRecentVoiceChunks(db, code, playerId, sinceVoice, now)
         : [];
-    return json({ room: formatRoomResponse(row, user.userId, merged, undefined, voiceChunks) });
+    return json({ room: formatRoomResponse(row, playerId, merged, undefined, voiceChunks) });
   } catch (e) {
     console.warn('kanban-room get error', e);
     return json({ error: 'AUTH_UNAVAILABLE' }, 500);
@@ -305,6 +311,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     await ensureSchema(db);
     const user = await resolveLoggedUser(db, ctx.request);
     if (!user) return json({ error: 'AUTH_REQUIRED' }, 401);
+    const playerId = resolvePlayerId(user.userId, ctx.request);
 
     const body = (await ctx.request.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) return json({ error: 'BAD_PAYLOAD' }, 400);
@@ -329,7 +336,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       if (!code) code = String(10000 + Math.floor(Math.random() * 90000));
 
       const hostPlayer: KanbanRoomPlayer = {
-        userId: user.userId,
+        userId: playerId,
         nickname,
         characterId,
         slot: 0,
@@ -348,11 +355,11 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
           `INSERT INTO kanban_rooms (code, host_user_id, status, voice_enabled, cards_json, players_json, match_gen, created_at, updated_at)
            VALUES (?, ?, 'lobby', ?, ?, ?, 1, ?, ?)`,
         )
-        .bind(code, user.userId, voiceEnabled, JSON.stringify(cards), JSON.stringify([hostPlayer]), now, now)
+        .bind(code, playerId, voiceEnabled, JSON.stringify(cards), JSON.stringify([hostPlayer]), now, now)
         .run();
 
       const row = await db.prepare(`SELECT * FROM kanban_rooms WHERE code = ?`).bind(code).first<KanbanRoomRow>();
-      return json({ room: formatRoomResponse(row!, user.userId) });
+      return json({ room: formatRoomResponse(row!, playerId) });
     }
 
     const code = String(body.code || '').trim();
@@ -367,7 +374,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     if (action === 'join') {
       const nickname = sanitizeNick(body.nickname, user.defaultNick);
       const characterId = typeof body.characterId === 'string' && body.characterId ? body.characterId.slice(0, 32) : 'diogo';
-      const existing = players.find((p) => p.userId === user.userId);
+      const existing = players.find((p) => p.userId === playerId);
       if (existing) {
         existing.nickname = nickname;
         existing.characterId = characterId;
@@ -377,7 +384,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
         if (players.length >= 12) return json({ error: 'ROOM_FULL' }, 409);
         const slot = players.length;
         players.push({
-          userId: user.userId,
+          userId: playerId,
           nickname,
           characterId,
           slot,
@@ -396,31 +403,31 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
         .bind(JSON.stringify(players), now, code)
         .run();
       const updated = await db.prepare(`SELECT * FROM kanban_rooms WHERE code = ?`).bind(code).first<KanbanRoomRow>();
-      return json({ room: formatRoomResponse(updated!, user.userId) });
+      return json({ room: formatRoomResponse(updated!, playerId) });
     }
 
     if (action === 'leave') {
       players = players
-        .filter((p) => p.userId !== user.userId)
+        .filter((p) => p.userId !== playerId)
         .map((p, idx) => ({ ...p, slot: idx }));
-      await db.prepare(`DELETE FROM kanban_room_players WHERE room_code = ? AND user_id = ?`).bind(code, user.userId).run();
+      await db.prepare(`DELETE FROM kanban_room_players WHERE room_code = ? AND user_id = ?`).bind(code, playerId).run();
 
       if (players.length === 0) {
         await db.prepare(`DELETE FROM kanban_voice_chunks WHERE room_code = ?`).bind(code).run();
         await db.prepare(`DELETE FROM kanban_rooms WHERE code = ?`).bind(code).run();
         return json({ left: true, deleted: true });
       }
-      const nextHost = row.host_user_id === user.userId ? players[0]!.userId : row.host_user_id;
+      const nextHost = row.host_user_id === playerId ? players[0]!.userId : row.host_user_id;
       await db
         .prepare(`UPDATE kanban_rooms SET host_user_id = ?, players_json = ?, updated_at = ? WHERE code = ?`)
         .bind(nextHost, JSON.stringify(players), now, code)
         .run();
       const updated = await db.prepare(`SELECT * FROM kanban_rooms WHERE code = ?`).bind(code).first<KanbanRoomRow>();
-      return json({ left: true, room: formatRoomResponse(updated!, user.userId) });
+      return json({ left: true, room: formatRoomResponse(updated!, playerId) });
     }
 
     if (action === 'toggle_voice') {
-      if (row.host_user_id !== user.userId) return json({ error: 'FORBIDDEN' }, 403);
+      if (row.host_user_id !== playerId) return json({ error: 'FORBIDDEN' }, 403);
       const nextVoice = body.voiceEnabled === undefined ? (Number(row.voice_enabled) === 1 ? 0 : 1) : body.voiceEnabled ? 1 : 0;
       await db
         .prepare(`UPDATE kanban_rooms SET voice_enabled = ?, updated_at = ? WHERE code = ?`)
@@ -428,11 +435,11 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
         .run();
       const updated = await db.prepare(`SELECT * FROM kanban_rooms WHERE code = ?`).bind(code).first<KanbanRoomRow>();
       const merged = await loadMergedPlayers(db, updated!);
-      return json({ room: formatRoomResponse(updated!, user.userId, merged) });
+      return json({ room: formatRoomResponse(updated!, playerId, merged) });
     }
 
     if (action === 'start' || action === 'restart') {
-      if (action === 'start' && row.host_user_id !== user.userId) return json({ error: 'FORBIDDEN' }, 403);
+      if (row.host_user_id !== playerId) return json({ error: 'FORBIDDEN' }, 403);
       const nextGen = action === 'restart' ? Number(row.match_gen ?? 1) + 1 : Number(row.match_gen ?? 1);
       const nextCharId =
         typeof body.characterId === 'string' && body.characterId ? body.characterId.slice(0, 32) : undefined;
@@ -447,7 +454,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       players = players.map((p, idx) => ({
         ...p,
         slot: idx,
-        characterId: p.userId === user.userId && nextCharId ? nextCharId : p.characterId,
+        characterId: p.userId === playerId && nextCharId ? nextCharId : p.characterId,
         x: slotSpawnX(idx),
         z: 6.2,
         yaw: Math.PI,
@@ -464,7 +471,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
         .bind(JSON.stringify(freshCards), JSON.stringify(players), nextGen, now, code)
         .run();
       const updated = await db.prepare(`SELECT * FROM kanban_rooms WHERE code = ?`).bind(code).first<KanbanRoomRow>();
-      return json({ room: formatRoomResponse(updated!, user.userId) });
+      return json({ room: formatRoomResponse(updated!, playerId) });
     }
 
     if (action === 'voice') {
@@ -473,7 +480,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       if (!dataUrl.startsWith('data:audio/') || dataUrl.length > 220_000) {
         return json({ error: 'BAD_AUDIO' }, 400);
       }
-      const me = players.find((p) => p.userId === user.userId);
+      const me = players.find((p) => p.userId === playerId);
       const nick = me?.nickname ?? user.defaultNick;
       const chunkId = `${now}_${Math.random().toString(36).slice(2, 8)}`;
       await db.prepare(`DELETE FROM kanban_voice_chunks WHERE room_code = ? AND created_at < ?`).bind(code, now - 4000).run();
@@ -482,14 +489,14 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
           `INSERT INTO kanban_voice_chunks (id, room_code, user_id, nickname, data_url, created_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(chunkId, code, user.userId, nick, dataUrl, now)
+        .bind(chunkId, code, playerId, nick, dataUrl, now)
         .run();
 
       // Marca speakingUntil no estado do jogador
       if (me) {
         const prev = await db
           .prepare(`SELECT state_json FROM kanban_room_players WHERE room_code = ? AND user_id = ?`)
-          .bind(code, user.userId)
+          .bind(code, playerId)
           .first<{ state_json: string }>();
         let parsed: Record<string, unknown> = {};
         if (prev) {
@@ -508,7 +515,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
              VALUES (?, ?, ?, ?)
              ON CONFLICT(room_code, user_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`,
           )
-          .bind(code, user.userId, JSON.stringify(parsed), now)
+          .bind(code, playerId, JSON.stringify(parsed), now)
           .run();
       }
       return json({ ok: true, id: chunkId });
@@ -516,7 +523,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
 
     if (action === 'sync') {
       const reqMatchGen = body.matchGen === undefined ? Number(row.match_gen ?? 1) : Number(body.matchGen);
-      const meBase = players.find((p) => p.userId === user.userId);
+      const meBase = players.find((p) => p.userId === playerId);
       if (meBase && reqMatchGen === Number(row.match_gen ?? 1)) {
         const liveState = {
           characterId: typeof body.characterId === 'string' && body.characterId ? body.characterId.slice(0, 32) : meBase.characterId,
@@ -534,7 +541,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
              VALUES (?, ?, ?, ?)
              ON CONFLICT(room_code, user_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`,
           )
-          .bind(code, user.userId, JSON.stringify(liveState), now)
+          .bind(code, playerId, JSON.stringify(liveState), now)
           .run();
       }
 
@@ -548,11 +555,11 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       ) {
         const pc = body.placeCard as { cardId?: unknown; laneKey?: unknown };
         const card = cards.find((c) => c.id === pc.cardId);
-        const me = players.find((p) => p.userId === user.userId);
+        const me = players.find((p) => p.userId === playerId);
         if (card && !card.placed && me) {
           if (pc.laneKey === card.targetStatus) {
             card.placed = true;
-            card.placedByUserId = user.userId;
+            card.placedByUserId = playerId;
             card.placedByNickname = me.nickname;
             me.placedCount += 1;
             me.score += 100;
@@ -578,9 +585,9 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       const sinceVoice = Number(body.sinceVoice ?? 0);
       const voiceChunks =
         Number(freshRow!.voice_enabled) === 1
-          ? await loadRecentVoiceChunks(db, code, user.userId, sinceVoice, now)
+          ? await loadRecentVoiceChunks(db, code, playerId, sinceVoice, now)
           : [];
-      return json({ room: formatRoomResponse(freshRow!, user.userId, mergedPlayers, cards, voiceChunks) });
+      return json({ room: formatRoomResponse(freshRow!, playerId, mergedPlayers, cards, voiceChunks) });
     }
 
     return json({ error: 'BAD_ACTION' }, 400);

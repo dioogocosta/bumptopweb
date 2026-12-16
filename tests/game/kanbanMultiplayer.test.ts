@@ -76,6 +76,12 @@ describe('kanbanMultiplayer (localStorage fallback)', () => {
     const guestPoll = await fetchKanbanRoom(room!.code, guestAuth, 0);
     expect(guestPoll?.voiceChunks?.length).toBe(1);
 
+    // Guest cannot start or restart (only host)
+    const guestStart = await startKanbanRoom(room!.code, guestAuth);
+    expect(guestStart).toBeNull();
+    const guestRestart = await restartKanbanRoom(room!.code, 'lucas', guestAuth);
+    expect(guestRestart).toBeNull();
+
     // Host starts match
     const started = await startKanbanRoom(room!.code, hostAuth);
     expect(started?.status).toBe('playing');

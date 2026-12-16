@@ -302,6 +302,7 @@ export class KanbanGameView {
   private scoreboardEl: HTMLDivElement | null = null;
   private micBtn: HTMLButtonElement | null = null;
   private mobileActionBtn: HTMLButtonElement | null = null;
+  private restartBtn!: HTMLButtonElement;
 
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
@@ -691,7 +692,10 @@ export class KanbanGameView {
     const prevStatus = this.onlineRoom?.status;
     this.onlineRoom = room;
 
-    // Atualiza visibilidade do botão de microfone (Root + Sala)
+    // Atualiza visibilidade do botão de microfone (Root + Sala) e Reiniciar (só Host no multiplayer)
+    if (this.restartBtn) {
+      this.restartBtn.style.display = room.isHost ? 'inline-block' : 'none';
+    }
     const voiceAllowed = getKanbanVoiceEnabled() && room.voiceEnabled;
     if (this.micBtn) {
       this.micBtn.style.display = voiceAllowed ? 'inline-flex' : 'none';
@@ -965,7 +969,11 @@ export class KanbanGameView {
       'font-weight:600',
       'cursor:pointer',
     ].join(';');
+    if (this.onlineRoom && !this.onlineRoom.isHost) {
+      restartBtn.style.display = 'none';
+    }
     restartBtn.onclick = () => this.openCharacterPickerForRestart();
+    this.restartBtn = restartBtn;
     topBar.appendChild(restartBtn);
 
     const exitBtn = document.createElement('button');
@@ -1650,13 +1658,21 @@ export class KanbanGameView {
     `;
 
     const btnRow = document.createElement('div');
-    btnRow.style.cssText = 'display:flex;gap:12px;justify-content:center;';
+    btnRow.style.cssText = 'display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;';
 
-    const retryBtn = document.createElement('button');
-    retryBtn.textContent = '🔄 Começar Nova Partida';
-    retryBtn.style.cssText =
-      'padding:10px 18px;border-radius:10px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;';
-    retryBtn.onclick = () => this.openCharacterPickerForRestart();
+    if (this.onlineRoom?.isHost) {
+      const retryBtn = document.createElement('button');
+      retryBtn.textContent = '🔄 Começar Nova Partida';
+      retryBtn.style.cssText =
+        'padding:10px 18px;border-radius:10px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;';
+      retryBtn.onclick = () => this.openCharacterPickerForRestart();
+      btnRow.appendChild(retryBtn);
+    } else {
+      const waitMsg = document.createElement('span');
+      waitMsg.style.cssText = 'font-size:13px;color:#94a3b8;';
+      waitMsg.textContent = 'Aguardando o anfitrião iniciar nova partida...';
+      btnRow.appendChild(waitMsg);
+    }
 
     const exitBtn = document.createElement('button');
     exitBtn.textContent = 'Sair';
@@ -1664,7 +1680,7 @@ export class KanbanGameView {
       'padding:10px 18px;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;font-weight:600;cursor:pointer;';
     exitBtn.onclick = () => this.host.onExit();
 
-    btnRow.append(retryBtn, exitBtn);
+    btnRow.appendChild(exitBtn);
     card.appendChild(btnRow);
     overlay.appendChild(card);
     this.hudEl.appendChild(overlay);
@@ -1672,6 +1688,10 @@ export class KanbanGameView {
   }
 
   private openCharacterPickerForRestart(): void {
+    if (this.onlineRoom && !this.onlineRoom.isHost) {
+      this.showToast('Apenas quem criou a sala pode reiniciar a partida.', 'err');
+      return;
+    }
     if (this.pickerOverlayEl) {
       this.pickerOverlayEl.remove();
       this.pickerOverlayEl = null;

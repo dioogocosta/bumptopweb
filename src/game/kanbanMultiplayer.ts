@@ -81,10 +81,29 @@ const DEFAULT_CARDS: Array<{ id: string; refTag: string; title: string; targetSt
   { id: 'kcard_7', refTag: '#125', title: 'Erro Permissão Perfil', targetStatus: 'blocked' },
 ];
 
+let memClientId: string | null = null;
+function getTabClientId(): string {
+  if (memClientId) return memClientId;
+  try {
+    const key = 'bumptop.kanban.tabClientId';
+    let id = sessionStorage.getItem(key);
+    if (!id) {
+      id = `c_${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem(key, id);
+    }
+    memClientId = id;
+    return id;
+  } catch {
+    memClientId = `c_${Math.random().toString(36).slice(2, 10)}`;
+    return memClientId;
+  }
+}
+
 function buildHeaders(auth?: TronAuthHeaders): HeadersInit {
   const h: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    'X-Client-Id': getTabClientId(),
   };
   if (auth?.taigaToken) h['Authorization'] = `Bearer ${auth.taigaToken}`;
   if (auth?.taigaName) h['X-Taiga-Name'] = auth.taigaName;
@@ -695,6 +714,7 @@ function localStartRoom(
   const r = rooms[code];
   if (!r) return null;
   const myUserId = getLocalUserId(auth);
+  if (r.hostUserId !== myUserId) return null;
   r.status = 'playing';
   if (cards && cards.length >= 2) r.cards = buildLocalCards(cards);
   r.players = r.players.map((p, idx) => ({
@@ -715,6 +735,7 @@ function localRestartRoom(code: string, characterId: string, auth?: TronAuthHead
   const r = rooms[code];
   if (!r) return null;
   const myUserId = getLocalUserId(auth);
+  if (r.hostUserId !== myUserId) return null;
   r.status = 'playing';
   r.matchGen += 1;
   r.cards = buildLocalCards(
