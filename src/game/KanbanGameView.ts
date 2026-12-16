@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ThreeRenderer } from '@render/three/threeRenderer';
 import type { World } from '@core/world';
 import type { SceneSnapshot } from '@core/model/types';
+import { renderTronRankingBox, type TronRankingResponse } from './tronRanking';
 import {
   buildLegoCharacterMesh,
   getKanbanCharacterScale,
@@ -54,6 +55,10 @@ export interface KanbanGameHost {
   world: World;
   boxId: string;
   characterId: string;
+  rankingOpts?: {
+    isLoggedIn: boolean;
+    onScoreSubmit?: (score: number, level: number) => Promise<TronRankingResponse | null>;
+  };
   onExit: () => void;
 }
 
@@ -213,6 +218,7 @@ export class KanbanGameView {
 
   private cards: KanbanCardEntity[] = [];
   private draggedCard: KanbanCardEntity | null = null;
+  private carriedCard: KanbanCardEntity | null = null;
   private dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.45);
   private particles: BurstParticle[] = [];
 
@@ -231,6 +237,7 @@ export class KanbanGameView {
   private timerEl!: HTMLSpanElement;
   private scoreEl!: HTMLSpanElement;
   private progressEl!: HTMLSpanElement;
+  private actionBtn!: HTMLButtonElement;
   private toastEl!: HTMLDivElement;
   private toastTimer = 0;
   private victoryOverlayEl: HTMLDivElement | null = null;
@@ -536,6 +543,34 @@ export class KanbanGameView {
     this.progressEl.textContent = `0 / ${this.cards.length}`;
     topBar.appendChild(this.progressEl);
 
+    this.actionBtn = document.createElement('button');
+    this.actionBtn.textContent = '✋ Pegar (Espaço)';
+    this.actionBtn.style.cssText = [
+      'padding:6px 12px',
+      'border-radius:8px',
+      'border:1px solid rgba(56,189,248,0.6)',
+      'background:rgba(14,165,233,0.22)',
+      'color:#bae6fd',
+      'font-weight:700',
+      'cursor:pointer',
+    ].join(';');
+    this.actionBtn.onclick = () => this.toggleCarryNearestCard();
+    topBar.appendChild(this.actionBtn);
+
+    const restartBtn = document.createElement('button');
+    restartBtn.textContent = '🔄 Reiniciar';
+    restartBtn.style.cssText = [
+      'padding:6px 10px',
+      'border-radius:8px',
+      'border:1px solid rgba(148,163,184,0.45)',
+      'background:rgba(30,41,59,0.75)',
+      'color:#e2e8f0',
+      'font-weight:600',
+      'cursor:pointer',
+    ].join(';');
+    restartBtn.onclick = () => this.resetGame();
+    topBar.appendChild(restartBtn);
+
     const exitBtn = document.createElement('button');
     exitBtn.textContent = 'Sair';
     exitBtn.style.cssText = [
@@ -567,7 +602,7 @@ export class KanbanGameView {
       'color:#94a3b8',
     ].join(';');
     hint.textContent =
-      'Mover personagem: WASD ou Setas • Mover demanda: Clique, segure e arraste o card até a raia correspondente';
+      'Mover: WASD ou Setas • Pegar / Soltar card: Espaço (ou clique e arraste com o mouse)';
     hud.appendChild(hint);
 
     // Toast
@@ -674,15 +709,52 @@ export class KanbanGameView {
       e.code === 'ArrowUp' ||
       e.code === 'ArrowDown' ||
       e.code === 'ArrowLeft' ||
-      e.code === 'ArrowRight'
+      e.code === 'ArrowRight' ||
+      e.code === 'Space'
     ) {
       e.preventDefault();
+    }
+    if (e.code === 'Space' && !e.repeat) {
+      this.toggleCarryNearestCard();
     }
     this.keys.add(e.code);
     this.keys.add(e.key.toLowerCase());
     if (e.key === 'Escape') {
       this.host.onExit();
     }
+  }
+
+  private toggleCarryNearestCard(): void {
+    if (this.finished) return;
+    if (this.carriedCard) {
+      const card = this.carriedCard;
+      this.carriedCard = null;
+      this.actionBtn.textContent = '✋ Pegar (Espaço)';
+      this.evaluateCardDrop(card);
+      return;
+    }
+
+    let best: KanbanCardEntity | null = null;
+    let bestDist = 4.5;
+    for (const c of this.cards) {
+      if (c.placed) continue;
+      const d = Math.hypot(c.x - this.playerX, c.z - this.playerZ);
+      if (d < bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+
+    if (!best) {
+      this.showToast('Chegue perto de um card e aperte Espaço para pegar!', 'err');
+      return;
+    }
+
+    this.carriedCard = best;
+    this.playerYaw = Math.atan2(best.x - this.playerX, best.z - this.playerZ);
+    this.playTone(480, 0.08, 'triangle');
+    this.actionBtn.textContent = '📥 Soltar (Espaço)';
+    this.showToast(`📦 Carregando ${best.refTag} — leve até a raia e aperte Espaço!`, 'ok');
   }
 
   private handleKeyUp(e: KeyboardEvent): void {
@@ -758,14 +830,16 @@ export class KanbanGameView {
     if (!this.draggedCard) return;
     const card = this.draggedCard;
     this.draggedCard = null;
+    this.evaluateCardDrop(card);
+  }
 
+  private evaluateCardDrop(card: KanbanCardEntity): void {
     // Check if dropped inside any lane
     const lane = LANES.find(
       (l) => card.x >= l.xMin && card.x <= l.xMax && card.z >= l.zMin && card.z <= l.zMax,
     );
 
     if (!lane) {
-      // Dropped outside lanes — leave where placed or snap back slightly
       return;
     }
 
@@ -874,7 +948,7 @@ export class KanbanGameView {
     btnRow.style.cssText = 'display:flex;gap:12px;justify-content:center;';
 
     const retryBtn = document.createElement('button');
-    retryBtn.textContent = 'Jogar Novamente';
+    retryBtn.textContent = '🔄 Começar Nova Partida';
     retryBtn.style.cssText =
       'padding:10px 18px;border-radius:10px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;';
     retryBtn.onclick = () => this.resetGame();
@@ -887,7 +961,21 @@ export class KanbanGameView {
 
     btnRow.appendChild(retryBtn);
     btnRow.appendChild(exitBtn);
+
+    const rankWrap = document.createElement('div');
+    rankWrap.className = 'tron-ranking-box';
+    rankWrap.style.cssText = 'margin-top:16px;text-align:left;';
+    if (this.host.rankingOpts?.isLoggedIn && this.host.rankingOpts.onScoreSubmit) {
+      rankWrap.textContent = 'Carregando ranking...';
+      void this.host.rankingOpts.onScoreSubmit(this.score, 1).then((data) => {
+        renderTronRankingBox(rankWrap, data);
+      });
+    }
+
     card.appendChild(btnRow);
+    if (this.host.rankingOpts?.isLoggedIn) {
+      card.appendChild(rankWrap);
+    }
     overlay.appendChild(card);
     this.hudEl.appendChild(overlay);
     this.victoryOverlayEl = overlay;
@@ -898,6 +986,9 @@ export class KanbanGameView {
       this.victoryOverlayEl.remove();
       this.victoryOverlayEl = null;
     }
+    this.carriedCard = null;
+    this.draggedCard = null;
+    this.actionBtn.textContent = '✋ Pegar (Espaço)';
     this.elapsedSeconds = 0;
     this.score = 0;
     this.placedCount = 0;
@@ -994,13 +1085,27 @@ export class KanbanGameView {
       }
     }
 
+    // Atualiza posição do card sendo carregado via Espaço
+    if (this.carriedCard && !this.finished) {
+      this.carriedCard.x = THREE.MathUtils.clamp(
+        this.playerX + Math.sin(this.playerYaw) * 1.45,
+        -ARENA_HALF_W + 1.2,
+        ARENA_HALF_W - 1.2,
+      );
+      this.carriedCard.z = THREE.MathUtils.clamp(
+        this.playerZ + Math.cos(this.playerYaw) * 1.45,
+        -ARENA_HALF_D + 0.9,
+        ARENA_HALF_D - 0.9,
+      );
+    }
+
     // Animate LEGO rig
     this.rig.root.position.set(this.playerX, this.jumpOffset, this.playerZ);
     this.rig.root.rotation.y = this.playerYaw;
     const swing = Math.sin(this.walkPhase) * 0.55;
     this.rig.leftLeg.rotation.x = swing;
     this.rig.rightLeg.rotation.x = -swing;
-    if (this.draggedCard) {
+    if (this.draggedCard || this.carriedCard) {
       // Carrying pose: arms raised forward
       this.rig.leftArm.rotation.x = -1.1;
       this.rig.rightArm.rotation.x = -1.1;
@@ -1013,8 +1118,8 @@ export class KanbanGameView {
     for (const c of this.cards) {
       let y = 0;
       let rotZ = 0;
-      if (this.draggedCard === c) {
-        y = 0.65;
+      if (this.draggedCard === c || this.carriedCard === c) {
+        y = 0.85;
       } else if (c.bounceTimer > 0) {
         c.bounceTimer -= dt;
         y = Math.abs(Math.sin(c.bounceTimer * 14)) * 0.45;

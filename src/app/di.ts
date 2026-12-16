@@ -2430,6 +2430,17 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                       world,
                       boxId,
                       characterId,
+                      rankingOpts: {
+                        isLoggedIn,
+                        onScoreSubmit: (score, level) =>
+                          submitTronScore({
+                            nickname: defaultNick || undefined,
+                            score,
+                            level,
+                            taigaToken,
+                            taigaName: taigaMe?.fullName || taigaMe?.username || null,
+                          }),
+                      },
                       onExit: () => {
                         activeTronGame?.dispose();
                         activeTronGame = null;

@@ -3905,6 +3905,16 @@ export class DomOverlay implements IOverlay {
       });
       kFooter.appendChild(kStartBtn);
       kanbanBody.appendChild(kFooter);
+
+      if (opts?.isLoggedIn && opts.loadRanking) {
+        const kRankBox = document.createElement('div');
+        kRankBox.className = 'tron-ranking-box';
+        kRankBox.style.marginTop = '10px';
+        kanbanBody.appendChild(kRankBox);
+        void opts.loadRanking().then((data) => {
+          renderTronRankingBox(kRankBox, data);
+        });
+      }
     };
     renderKanbanBody();
 

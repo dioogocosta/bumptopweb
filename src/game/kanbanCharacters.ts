@@ -337,111 +337,96 @@ function makeFlatTexture(
   return tex;
 }
 
-/** Gera textura pixel-art expressiva (16x16 grid ampliado) para o rosto do personagem. */
-function makePixelFaceTexture(def: KanbanCharacterDef): THREE.CanvasTexture {
-  const tex = makeFlatTexture((ctx) => {
-    const P = 16; // 16x16 pixel grid
-    const px = (x: number, y: number, w: number, h: number, color: string) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(x * 8, y * 8, w * 8, h * 8);
-    };
+/** Gera textura vetorial LEGO envolvente para o cilindro da cabeça (acompanha a curvatura). */
+function makeLegoCylinderFaceTexture(def: KanbanCharacterDef): THREE.CanvasTexture {
+  return makeFlatTexture((ctx, w, h) => {
+    ctx.fillStyle = hexStr(def.skin);
+    ctx.fillRect(0, 0, w, h);
 
-    // Base pele
-    px(0, 0, P, P, hexStr(def.skin));
-
+    const cx = w / 2;
     const isFem = def.gender === 'f';
     const browColor = hexStr(def.hairColor === 0x94a3b8 ? 0x334155 : def.hairColor);
 
-    // Franja sutil na testa para personagens femininas
-    if (isFem) {
-      const hCol = hexStr(def.hairColor);
-      px(0, 0, 16, 2, hCol);
-      px(0, 2, 3, 2, hCol);
-      px(13, 2, 3, 2, hCol);
-    }
-
-    // Sobrancelhas expressivas
-    if (isFem) {
-      px(3, 4, 3, 1, browColor);
-      px(10, 4, 3, 1, browColor);
-    } else {
-      px(3, 4, 4, 1, browColor);
-      px(9, 4, 4, 1, browColor);
-    }
-
-    // Olhos pixel-art (com esclera, íris e brilho)
-    px(3, 6, 3, 2, '#ffffff');
-    px(4, 6, 2, 2, '#1e1b18');
-    px(4, 6, 1, 1, '#ffffff'); // brilho
-
-    px(10, 6, 3, 2, '#ffffff');
-    px(10, 6, 2, 2, '#1e1b18');
-    px(10, 6, 1, 1, '#ffffff'); // brilho
-
-    if (isFem) {
-      // Cílios delicados
-      px(2, 6, 1, 1, '#1e1b18');
-      px(13, 6, 1, 1, '#1e1b18');
-      // Bochechas rosadas suaves
-      px(2, 9, 2, 1, 'rgba(244,114,182,0.45)');
-      px(12, 9, 2, 1, 'rgba(244,114,182,0.45)');
-    }
-
-    // Nariz sutil
-    px(7, 8, 2, 1, 'rgba(0,0,0,0.14)');
-
-    // Sorriso expressivo
-    if (isFem) {
-      px(5, 11, 6, 1, '#be123c');
-      px(6, 12, 4, 1, '#f43f5e');
-      px(6, 11, 4, 1, '#ffffff');
-    } else {
-      px(5, 11, 6, 1, '#ffffff');
-      px(4, 10, 1, 1, '#451a03');
-      px(11, 10, 1, 1, '#451a03');
-      px(5, 12, 6, 1, '#7c2d12');
-    }
-
-    // Barba pixel-art
+    // Barba envolvente na parte inferior do rosto
     if (def.beard) {
       const bCol = hexStr(def.beardColor ?? def.hairColor);
-      if (def.beard === 'stubble') {
-        px(2, 10, 12, 6, 'rgba(51,65,85,0.28)');
-      } else {
-        px(1, 9, 2, 7, bCol);
-        px(13, 9, 2, 7, bCol);
-        px(3, 13, 10, 3, bCol);
-        px(4, 10, 8, 1, bCol); // bigode
+      ctx.fillStyle = def.beard === 'stubble' ? 'rgba(51,65,85,0.22)' : bCol;
+      ctx.beginPath();
+      ctx.roundRect(cx - 56, h * 0.62, 112, h * 0.36, 18);
+      ctx.fill();
+      // Recorte ao redor da boca
+      ctx.fillStyle = hexStr(def.skin);
+      ctx.beginPath();
+      ctx.ellipse(cx, h * 0.72, 24, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Sobrancelhas arqueadas estilo LEGO
+    ctx.strokeStyle = browColor;
+    ctx.lineWidth = isFem ? 4.5 : 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 32, h * 0.33);
+    ctx.quadraticCurveTo(cx - 21, h * 0.28, cx - 10, h * 0.32);
+    ctx.moveTo(cx + 10, h * 0.32);
+    ctx.quadraticCurveTo(cx + 21, h * 0.28, cx + 32, h * 0.33);
+    ctx.stroke();
+
+    // Olhos LEGO arredondados com brilho
+    for (const side of [-1, 1]) {
+      const ex = cx + side * 20;
+      const ey = h * 0.45;
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 7.5, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Brilho branco clássico LEGO
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex - 2.5, ey - 3, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isFem) {
+        // Cílios suaves
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(ex + side * 6, ey - 4);
+        ctx.lineTo(ex + side * 11, ey - 8);
+        ctx.stroke();
       }
     }
 
-    // Óculos / Óculos escuros em pixel-art
-    if (def.sunglasses) {
-      const frame = def.tortoiseGlasses ? '#78350f' : '#09090b';
-      const lens = def.tortoiseGlasses ? '#451a03' : '#111827';
-      px(2, 5, 5, 4, frame);
-      px(9, 5, 5, 4, frame);
-      px(7, 6, 2, 1, frame);
-      px(3, 6, 3, 2, lens);
-      px(10, 6, 3, 2, lens);
-      px(3, 6, 1, 1, 'rgba(255,255,255,0.35)');
-      px(10, 6, 1, 1, 'rgba(255,255,255,0.35)');
-    } else if (def.glasses) {
-      const frame = '#1e293b';
-      px(2, 5, 5, 1, frame);
-      px(2, 8, 5, 1, frame);
-      px(2, 5, 1, 4, frame);
-      px(6, 5, 1, 4, frame);
-      px(9, 5, 5, 1, frame);
-      px(9, 8, 5, 1, frame);
-      px(9, 5, 1, 4, frame);
-      px(13, 5, 1, 4, frame);
-      px(7, 6, 2, 1, frame);
+    if (isFem) {
+      // Bochechas rosadas suaves
+      ctx.fillStyle = 'rgba(244,114,182,0.32)';
+      ctx.beginPath();
+      ctx.ellipse(cx - 34, h * 0.56, 8, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 34, h * 0.56, 8, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-  }, 128, 128);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  return tex;
+
+    // Sorriso expressivo acompanhando a curvatura
+    if (isFem) {
+      ctx.fillStyle = '#be123c';
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, h * 0.67);
+      ctx.quadraticCurveTo(cx, h * 0.78, cx + 18, h * 0.67);
+      ctx.quadraticCurveTo(cx, h * 0.71, cx - 18, h * 0.67);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, h * 0.66);
+      ctx.quadraticCurveTo(cx, h * 0.80, cx + 20, h * 0.66);
+      ctx.quadraticCurveTo(cx, h * 0.69, cx - 20, h * 0.66);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }, 512, 256);
 }
 
 /** Constrói um boneco LEGO 3D fiel às imagens individuais + prop / oncinha. */
@@ -559,14 +544,17 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
     root.add(front);
   }
 
-  // Cabeça com rosto pixel-art expressivo
+  // Cabeça cilíndrica LEGO com rosto impresso acompanhando a curvatura
   const head = new THREE.Group();
   head.position.y = 5.95;
   const headR = isFem ? 0.98 : 1.05;
+  const faceTex = makeLegoCylinderFaceTexture(def);
+  const faceSideMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.42 });
   const skull = new THREE.Mesh(
-    new THREE.CylinderGeometry(headR, headR, 1.85, 20),
-    skinMat,
+    new THREE.CylinderGeometry(headR, headR, 1.85, 24),
+    [faceSideMat, skinMat, skinMat],
   );
+  skull.rotation.y = Math.PI; // centraliza u=0.5 na frente (+Z)
   head.add(skull);
 
   // Stud LEGO no topo APENAS se for careca ou com entradas (nunca atravessando cabelo!)
@@ -576,14 +564,38 @@ export function buildLegoCharacterMesh(def: KanbanCharacterDef): LegoRig {
     head.add(stud);
   }
 
-  // Rosto Pixel-Art frontal
-  const faceTex = makePixelFaceTexture(def);
-  const facePlate = new THREE.Mesh(
-    new THREE.PlaneGeometry(headR * 1.65, 1.65),
-    new THREE.MeshBasicMaterial({ map: faceTex }),
-  );
-  facePlate.position.set(0, -0.02, headR - 0.01);
-  head.add(facePlate);
+  // Óculos / Óculos escuros como acessório 3D separado acompanhando o rosto
+  if (def.glasses || def.sunglasses) {
+    const glassesGrp = new THREE.Group();
+    const frameColor = def.tortoiseGlasses ? 0x78350f : 0x111827;
+    const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.3, metalness: 0.2 });
+    const lensMat = new THREE.MeshStandardMaterial({
+      color: def.sunglasses ? (def.tortoiseGlasses ? 0x451a03 : 0x09090b) : 0xbae6fd,
+      roughness: 0.12,
+      metalness: 0.5,
+      transparent: !def.sunglasses,
+      opacity: def.sunglasses ? 0.96 : 0.32,
+    });
+    const rZ = headR + 0.06;
+    const lensGeo = new THREE.BoxGeometry(0.56, 0.38, 0.06);
+    const rimGeo = new THREE.BoxGeometry(0.62, 0.44, 0.04);
+
+    for (const side of [-1, 1]) {
+      const rim = new THREE.Mesh(rimGeo, frameMat);
+      rim.position.set(side * 0.4, 0.12, rZ);
+      rim.rotation.y = side * 0.22;
+      const lens = new THREE.Mesh(lensGeo, lensMat);
+      lens.position.set(side * 0.4, 0.12, rZ + 0.02);
+      lens.rotation.y = side * 0.22;
+      const temple = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 1.05), frameMat);
+      temple.position.set(side * (headR + 0.04), 0.16, rZ - 0.52);
+      glassesGrp.add(rim, lens, temple);
+    }
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.05), frameMat);
+    bridge.position.set(0, 0.16, rZ + 0.03);
+    glassesGrp.add(bridge);
+    head.add(glassesGrp);
+  }
 
   // Brincos prateados (Sinarae / Monique)
   if (def.earrings) {
