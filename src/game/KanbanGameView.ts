@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ThreeRenderer } from '@render/three/threeRenderer';
 import type { World } from '@core/world';
 import type { SceneSnapshot } from '@core/model/types';
-import { renderTronRankingBox, type TronRankingResponse } from './tronRanking';
+import { renderKanbanRankingBox, type KanbanRankingResponse } from './kanbanRanking';
 import {
   buildLegoCharacterMesh,
   getKanbanCharacterScale,
@@ -57,7 +57,11 @@ export interface KanbanGameHost {
   characterId: string;
   rankingOpts?: {
     isLoggedIn: boolean;
-    onScoreSubmit?: (score: number, level: number) => Promise<TronRankingResponse | null>;
+    onScoreSubmit?: (
+      timeSeconds: number,
+      score: number,
+      characterName: string,
+    ) => Promise<KanbanRankingResponse | null>;
   };
   onExit: () => void;
 }
@@ -967,9 +971,11 @@ export class KanbanGameView {
     rankWrap.style.cssText = 'margin-top:16px;text-align:left;';
     if (this.host.rankingOpts?.isLoggedIn && this.host.rankingOpts.onScoreSubmit) {
       rankWrap.textContent = 'Carregando ranking...';
-      void this.host.rankingOpts.onScoreSubmit(this.score, 1).then((data) => {
-        renderTronRankingBox(rankWrap, data);
-      });
+      void this.host.rankingOpts
+        .onScoreSubmit(this.elapsedSeconds, this.score, this.characterDef.name)
+        .then((data) => {
+          renderKanbanRankingBox(rankWrap, data);
+        });
     }
 
     card.appendChild(btnRow);

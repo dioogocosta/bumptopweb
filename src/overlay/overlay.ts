@@ -11,6 +11,7 @@ import {
   saveKanbanCharacterNames,
   saveKanbanCharacterScale,
 } from '../game/kanbanCharacters';
+import { renderKanbanRankingBox, type KanbanRankingResponse } from '../game/kanbanRanking';
 import { THEMES } from '@core/theme/theme';
 import { NOTE_COLORS, computeReminder, noteTextToHtml } from '@core/util/notes';
 import {
@@ -3594,6 +3595,7 @@ export class DomOverlay implements IOverlay {
       onStartOnlineRoom?: (code: string) => Promise<TronOnlineRoom | null>;
       kanbanOpts?: {
         isFndeLoggedIn: boolean;
+        loadKanbanRanking?: () => Promise<KanbanRankingResponse | null>;
         onStartKanban: (characterId: string) => void;
       };
     },
@@ -3906,13 +3908,13 @@ export class DomOverlay implements IOverlay {
       kFooter.appendChild(kStartBtn);
       kanbanBody.appendChild(kFooter);
 
-      if (opts?.isLoggedIn && opts.loadRanking) {
+      if (opts?.isLoggedIn && opts.kanbanOpts?.loadKanbanRanking) {
         const kRankBox = document.createElement('div');
         kRankBox.className = 'tron-ranking-box';
         kRankBox.style.marginTop = '10px';
         kanbanBody.appendChild(kRankBox);
-        void opts.loadRanking().then((data) => {
-          renderTronRankingBox(kRankBox, data);
+        void opts.kanbanOpts.loadKanbanRanking().then((data) => {
+          renderKanbanRankingBox(kRankBox, data);
         });
       }
     };

@@ -2409,6 +2409,15 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           onStartOnlineRoom: (code) => startTronRoom(code, mpAuth),
           kanbanOpts: {
             isFndeLoggedIn: Boolean(taigaMe),
+            loadKanbanRanking: isLoggedIn
+              ? async () => {
+                  const { fetchKanbanRanking } = await import('../game/kanbanRanking');
+                  return fetchKanbanRanking({
+                    taigaToken,
+                    taigaName: taigaMe?.fullName || taigaMe?.username || defaultNick || null,
+                  });
+                }
+              : undefined,
             onStartKanban: (characterId) => {
               const wasInBuilding = buildingView.isVisible();
               const boxId = world.getCurrentBoxId();
@@ -2432,14 +2441,22 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                       characterId,
                       rankingOpts: {
                         isLoggedIn,
-                        onScoreSubmit: (score, level) =>
-                          submitTronScore({
-                            nickname: defaultNick || undefined,
+                        onScoreSubmit: async (timeSeconds, score, characterName) => {
+                          const { submitKanbanScore } = await import('../game/kanbanRanking');
+                          return submitKanbanScore({
+                            userName:
+                              taigaMe?.username ||
+                              taigaMe?.fullName ||
+                              defaultNick ||
+                              appSession?.email?.split('@')[0] ||
+                              'Jogador',
+                            characterName,
+                            timeSeconds,
                             score,
-                            level,
                             taigaToken,
                             taigaName: taigaMe?.fullName || taigaMe?.username || null,
-                          }),
+                          });
+                        },
                       },
                       onExit: () => {
                         activeTronGame?.dispose();
