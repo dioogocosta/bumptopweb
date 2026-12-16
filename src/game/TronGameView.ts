@@ -123,6 +123,8 @@ export class TronGameView {
   private splitOrientation: SplitOrientation;
   private p1BadgeEl?: HTMLElement;
   private p2BadgeEl?: HTMLElement;
+  private trailTouchBtn?: HTMLButtonElement;
+  private trailHudBtn?: HTMLButtonElement;
   private raf = 0;
   private lastTs = 0;
   private frameCount = 0;
@@ -237,63 +239,140 @@ export class TronGameView {
     this.gameGroup.add(edges);
   }
 
+  private makePixelCircuitTexture(hexNum: number): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 32;
+    const ctx = c.getContext('2d')!;
+    const hex = `#${hexNum.toString(16).padStart(6, '0')}`;
+
+    ctx.fillStyle = '#090f1d';
+    ctx.fillRect(0, 0, 64, 32);
+
+    ctx.fillStyle = '#04070e';
+    ctx.fillRect(0, 15, 64, 2);
+    ctx.fillRect(20, 0, 2, 16);
+    ctx.fillRect(44, 16, 2, 16);
+
+    ctx.fillStyle = hex;
+    ctx.fillRect(4, 6, 22, 3);
+    ctx.fillRect(26, 6, 3, 12);
+    ctx.fillRect(26, 18, 28, 3);
+    ctx.fillRect(10, 22, 12, 3);
+    ctx.fillRect(40, 8, 16, 3);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(6, 6, 3, 3);
+    ctx.fillRect(50, 18, 3, 3);
+    ctx.fillRect(52, 8, 3, 3);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   private createLightCycleMesh(color: BikeColor): THREE.Group {
     const hex = COLOR_HEX[color];
     const group = new THREE.Group();
 
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
-      roughness: 0.25,
-      metalness: 0.8,
+      roughness: 0.3,
+      metalness: 0.65,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({
+      color: 0x050811,
+      roughness: 0.4,
+      metalness: 0.4,
     });
     const neonMat = new THREE.MeshStandardMaterial({
       color: hex,
       emissive: hex,
-      emissiveIntensity: 1.7,
+      emissiveIntensity: 1.85,
       roughness: 0.2,
     });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      emissive: hex,
-      emissiveIntensity: 0.4,
-      roughness: 0.1,
-      metalness: 0.9,
+    const pixelSideMat = new THREE.MeshBasicMaterial({
+      map: this.makePixelCircuitTexture(hex),
     });
 
-    // Chassi aerodinâmico principal (frente aponta para -Z)
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 3.8), bodyMat);
-    chassis.position.set(0, 0.92, 0);
-    group.add(chassis);
+    // Chassi em blocos estilo LEGO (frente aponta para -Z)
+    const lowerBrick = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.52, 3.5), bodyMat);
+    lowerBrick.position.set(0, 0.72, 0);
+    group.add(lowerBrick);
 
-    // Carenagem/visor superior neon
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.56, 2.15), glassMat);
-    canopy.position.set(0, 1.48, -0.18);
-    group.add(canopy);
+    const upperBrick = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.56, 2.35), bodyMat);
+    upperBrick.position.set(0, 1.18, -0.15);
+    group.add(upperBrick);
 
-    // Faixa central luminosa no topo
-    const topStrip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 3.4), neonMat);
-    topStrip.position.set(0, 1.78, -0.05);
-    group.add(topStrip);
+    // Pinos (studs) LEGO no bico e na traseira
+    const studGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10);
+    [
+      [-0.28, 1.52, -1.05],
+      [0.28, 1.52, -1.05],
+      [-0.28, 1.04, 1.25],
+      [0.28, 1.04, 1.25],
+    ].forEach(([sx, sy, sz]) => {
+      const stud = new THREE.Mesh(studGeo, darkMat);
+      stud.position.set(sx, sy, sz);
+      group.add(stud);
+    });
 
-    // Rodas de luz dianteira e traseira
-    const wheelGeo = new THREE.CylinderGeometry(0.75, 0.75, 0.56, 20);
-    wheelGeo.rotateZ(Math.PI / 2);
+    // Painéis laterais com textura pixel-art de circuito neon
+    const sidePanelGeo = new THREE.BoxGeometry(0.12, 0.62, 2.55);
+    const leftPanel = new THREE.Mesh(sidePanelGeo, pixelSideMat);
+    leftPanel.position.set(-0.64, 0.95, -0.05);
+    const rightPanel = new THREE.Mesh(sidePanelGeo, pixelSideMat);
+    rightPanel.position.set(0.64, 0.95, -0.05);
+    group.add(leftPanel, rightPanel);
 
-    const frontWheel = new THREE.Mesh(wheelGeo, neonMat);
-    frontWheel.position.set(0, 0.75, -1.6);
-    group.add(frontWheel);
+    // Friso neon superior e farol frontal
+    const topStrip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 3.2), neonMat);
+    topStrip.position.set(0, 1.48, -0.15);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.65), neonMat);
+    nose.position.set(0, 0.85, -1.75);
+    group.add(topStrip, nose);
 
-    const rearWheel = new THREE.Mesh(wheelGeo, neonMat);
-    rearWheel.position.set(0, 0.75, 1.6);
-    group.add(rearWheel);
+    // Rodas de luz vazadas (hubless) estilo Tron + LEGO
+    const buildWheel = (zPos: number) => {
+      const wGrp = new THREE.Group();
+      wGrp.position.set(0, 0.82, zPos);
+      const tire = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.16, 10, 22), darkMat);
+      tire.rotation.y = Math.PI / 2;
+      const neonRim = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.08, 8, 22), neonMat);
+      neonRim.rotation.y = Math.PI / 2;
+      neonRim.scale.set(1.04, 1.04, 1.4);
+      wGrp.add(tire, neonRim);
+      group.add(wGrp);
+    };
+    buildWheel(-1.55);
+    buildWheel(1.55);
 
-    // Laterais luminosas
-    const sideGeo = new THREE.BoxGeometry(0.1, 0.3, 2.7);
-    const leftSide = new THREE.Mesh(sideGeo, neonMat);
-    leftSide.position.set(-0.6, 0.9, 0);
-    const rightSide = new THREE.Mesh(sideGeo, neonMat);
-    rightSide.position.set(0.6, 0.9, 0);
-    group.add(leftSide, rightSide);
+    // Piloto estilo LEGO sentado na moto com capacete e visor luminoso
+    const rider = new THREE.Group();
+    rider.position.set(0, 1.42, 0.25);
+    rider.rotation.x = -0.35;
+
+    const riderTorso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.78, 0.5), darkMat);
+    riderTorso.position.y = 0.4;
+    const suitLine = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.54), neonMat);
+    suitLine.position.y = 0.4;
+
+    const helmet = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.58, 14), bodyMat);
+    helmet.position.set(0, 1.05, 0.02);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.22), neonMat);
+    visor.position.set(0, 1.05, -0.28);
+
+    const armGeo = new THREE.BoxGeometry(0.24, 0.65, 0.24);
+    const armL = new THREE.Mesh(armGeo, darkMat);
+    armL.position.set(-0.5, 0.52, -0.28);
+    armL.rotation.x = -0.95;
+    const armR = armL.clone();
+    armR.position.x = 0.5;
+
+    rider.add(riderTorso, suitLine, helmet, visor, armL, armR);
+    group.add(rider);
 
     // Luz neon dinâmica sob a moto
     const glow = new THREE.PointLight(hex, 2.2, 28);
@@ -348,6 +427,13 @@ export class TronGameView {
     const actionsRow = document.createElement('div');
     actionsRow.className = 'tron-hud-actions';
 
+    this.trailHudBtn = document.createElement('button');
+    this.trailHudBtn.type = 'button';
+    this.trailHudBtn.className = 'tron-restart-btn';
+    this.trailHudBtn.title = 'Ligar/Desligar Parede Luminosa (Espaço)';
+    this.trailHudBtn.addEventListener('click', () => this.togglePlayerTrail('p1'));
+    actionsRow.appendChild(this.trailHudBtn);
+
     if (this.engine.mode !== 'online') {
       const restartBtn = document.createElement('button');
       restartBtn.type = 'button';
@@ -401,6 +487,16 @@ export class TronGameView {
       this.turn('left');
     });
 
+    this.trailTouchBtn = document.createElement('button');
+    this.trailTouchBtn.type = 'button';
+    this.trailTouchBtn.className = 'tron-touch-btn';
+    this.trailTouchBtn.style.cssText = 'min-width:94px;font-size:13px;font-weight:700;';
+    this.trailTouchBtn.setAttribute('aria-label', 'Ligar ou desligar rastro luminoso');
+    this.trailTouchBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.togglePlayerTrail('p1');
+    });
+
     const rightBtn = document.createElement('button');
     rightBtn.type = 'button';
     rightBtn.className = 'tron-touch-btn';
@@ -411,7 +507,7 @@ export class TronGameView {
       this.turn('right');
     });
 
-    touchWrap.append(leftBtn, rightBtn);
+    touchWrap.append(leftBtn, this.trailTouchBtn, rightBtn);
     this.container.appendChild(touchWrap);
 
     this.statusOverlay = document.createElement('div');
@@ -451,6 +547,29 @@ export class TronGameView {
     this.container.appendChild(this.statusOverlay);
 
     this.updateHud();
+  }
+
+  private togglePlayerTrail(target: 'p1' | 'p2' = 'p1'): void {
+    const active = this.engine.toggleTrail(target);
+    this.playSynthTone(active ? 760 : 320, 0.07, 'triangle');
+    this.syncTrailButtons();
+  }
+
+  private syncTrailButtons(): void {
+    const active = Boolean(this.engine.getPlayer()?.trailActive);
+    if (this.trailHudBtn) {
+      this.trailHudBtn.textContent = active ? '⚡ Rastro: ON (Espaço)' : '⚡ Rastro: OFF (Espaço)';
+      this.trailHudBtn.style.borderColor = active ? '#22c55e' : 'rgba(148,163,184,0.45)';
+      this.trailHudBtn.style.color = active ? '#4ade80' : '#cbd5e1';
+    }
+    if (this.trailTouchBtn) {
+      this.trailTouchBtn.textContent = active ? '⚡ ON' : '⚡ OFF';
+      this.trailTouchBtn.style.borderColor = active ? '#22c55e' : 'rgba(148,163,184,0.45)';
+      this.trailTouchBtn.style.background = active
+        ? 'rgba(34,197,94,0.28)'
+        : 'rgba(15,23,42,0.75)';
+      this.trailTouchBtn.style.color = active ? '#86efac' : '#cbd5e1';
+    }
   }
 
   private turn(side: 'left' | 'right', target: 'p1' | 'p2' = 'p1'): void {
@@ -636,6 +755,11 @@ export class TronGameView {
       }
       return;
     }
+    if (e.code === 'Space' && !e.repeat) {
+      e.preventDefault();
+      this.togglePlayerTrail('p1');
+      return;
+    }
     if (this.engine.mode === 'local2p') {
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -649,6 +773,9 @@ export class TronGameView {
       } else if (e.key === 'd' || e.key === 'D') {
         e.preventDefault();
         this.turn('right', 'p2');
+      } else if ((e.key === 'w' || e.key === 'W') && !e.repeat) {
+        e.preventDefault();
+        this.togglePlayerTrail('p2');
       }
       return;
     }
@@ -707,6 +834,7 @@ export class TronGameView {
   }
 
   private updateHud(): void {
+    this.syncTrailButtons();
     if (this.engine.mode === 'online') {
       const aliveCount = this.engine.cycles.filter((c) => c.alive).length;
       const code = this.onlineOpts?.room.code ?? '';

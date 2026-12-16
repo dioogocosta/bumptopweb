@@ -37,7 +37,9 @@ export interface CycleState {
   dir: Direction;
   alive: boolean;
   speed: number;
-  activeSegId: number;
+  activeSegId: number | null;
+  /** Se verdadeiro, a moto está emitindo parede luminosa neste momento. */
+  trailActive: boolean;
   /** Segmento imediatamente anterior (evita autocolisão na quina da curva). */
   prevSegId: number | null;
   /** Distância percorrida no segmento atual (evita autocolisão na quina da curva). */
@@ -185,16 +187,21 @@ export class TronEngine {
     dir: Direction,
     speed: number,
   ): void {
-    const segId = this.nextSegId++;
-    this.segments.push({
-      id: segId,
-      ownerId: id,
-      color,
-      x1: x,
-      z1: z,
-      x2: x,
-      z2: z,
-    });
+    // Jogadores humanos começam com o rastro desligado (ligam/desligam com Espaço / botão)
+    const trailActive = !isPlayer;
+    let segId: number | null = null;
+    if (trailActive) {
+      segId = this.nextSegId++;
+      this.segments.push({
+        id: segId,
+        ownerId: id,
+        color,
+        x1: x,
+        z1: z,
+        x2: x,
+        z2: z,
+      });
+    }
     this.cycles.push({
       id,
       isPlayer,
@@ -205,6 +212,7 @@ export class TronEngine {
       alive: true,
       speed,
       activeSegId: segId,
+      trailActive,
       prevSegId: null,
       segDist: 0,
       botCooldown: 0.25,
@@ -317,6 +325,32 @@ export class TronEngine {
     return this.turnCycle(this.getPlayer2(), side);
   }
 
+  /** Liga ou desliga o rastro luminoso (parede de luz) de um jogador. */
+  toggleTrail(target: 'p1' | 'p2' = 'p1'): boolean {
+    const cycle = target === 'p2' ? this.getPlayer2() : this.getPlayer();
+    if (!cycle || !cycle.alive || this.status !== 'playing') return false;
+    cycle.trailActive = !cycle.trailActive;
+    if (cycle.trailActive) {
+      const newSegId = this.nextSegId++;
+      this.segments.push({
+        id: newSegId,
+        ownerId: cycle.id,
+        color: cycle.color,
+        x1: cycle.x,
+        z1: cycle.z,
+        x2: cycle.x,
+        z2: cycle.z,
+      });
+      cycle.prevSegId = cycle.activeSegId;
+      cycle.activeSegId = newSegId;
+    } else {
+      cycle.prevSegId = cycle.activeSegId;
+      cycle.activeSegId = null;
+    }
+    cycle.segDist = 0;
+    return cycle.trailActive;
+  }
+
   private turnCycle(cycle: CycleState | undefined, side: 'left' | 'right'): boolean {
     if (!cycle || !cycle.alive || this.status !== 'playing') return false;
     // Evita curva dupla no exato mesmo milímetro
@@ -332,18 +366,23 @@ export class TronEngine {
     if ((nextDir + 2) % 4 === cycle.dir) return;
 
     cycle.dir = nextDir;
-    const newSegId = this.nextSegId++;
-    this.segments.push({
-      id: newSegId,
-      ownerId: cycle.id,
-      color: cycle.color,
-      x1: cycle.x,
-      z1: cycle.z,
-      x2: cycle.x,
-      z2: cycle.z,
-    });
-    cycle.prevSegId = cycle.activeSegId;
-    cycle.activeSegId = newSegId;
+    if (cycle.trailActive) {
+      const newSegId = this.nextSegId++;
+      this.segments.push({
+        id: newSegId,
+        ownerId: cycle.id,
+        color: cycle.color,
+        x1: cycle.x,
+        z1: cycle.z,
+        x2: cycle.x,
+        z2: cycle.z,
+      });
+      cycle.prevSegId = cycle.activeSegId;
+      cycle.activeSegId = newSegId;
+    } else {
+      cycle.prevSegId = cycle.activeSegId;
+      cycle.activeSegId = null;
+    }
     cycle.segDist = 0;
   }
 
@@ -389,10 +428,12 @@ export class TronEngine {
         continue;
       }
 
-      const activeSeg = this.segments.find((s) => s.id === c.activeSegId);
-      if (activeSeg) {
-        activeSeg.x2 = c.x;
-        activeSeg.z2 = c.z;
+      if (c.trailActive && c.activeSegId !== null) {
+        const activeSeg = this.segments.find((s) => s.id === c.activeSegId);
+        if (activeSeg) {
+          activeSeg.x2 = c.x;
+          activeSeg.z2 = c.z;
+        }
       }
     }
 
@@ -488,7 +529,7 @@ export class TronEngine {
   }
 
   /** Mede a distância livre numa direção até a parede ou trilha mais próxima. */
-  castRay(x: number, z: number, dir: Direction, ignoreOwnerSegId?: number): number {
+  castRay(x: number, z: number, dir: Direction, ignoreOwnerSegId?: number | null): number {
     const v = DIR_VEC[dir];
     let minDist = this.halfSize * 2;
 

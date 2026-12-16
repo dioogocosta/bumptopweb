@@ -24,6 +24,9 @@ describe('TronEngine (Light Cycles)', () => {
     expect(turnRight(0)).toBe(1);
 
     const engine = new TronEngine({ playerColor: 'blue', level: 1 });
+    // Jogador começa com rastro desligado e liga ao acionar toggleTrail
+    expect(engine.getPlayer()?.trailActive).toBe(false);
+    expect(engine.toggleTrail('p1')).toBe(true);
     // Avança um pouco para liberar segDist
     engine.step(0.05);
     engine.step(0.05);
@@ -31,6 +34,9 @@ describe('TronEngine (Light Cycles)', () => {
     expect(turned).toBe(true);
     expect(engine.getPlayer()?.dir).toBe(3);
     expect(engine.segments.length).toBeGreaterThanOrEqual(3);
+    // Desliga o rastro novamente
+    expect(engine.toggleTrail('p1')).toBe(false);
+    expect(engine.getPlayer()?.trailActive).toBe(false);
   });
 
   it('não causa autocolisão quando o bot vira antes do jogador virar', () => {
