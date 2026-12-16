@@ -730,7 +730,8 @@ export class KanbanGameView {
       if (room.status === 'lobby') {
         this.lobbyBannerEl.style.display = 'flex';
         if (this.lobbyPlayersTextEl) {
-          this.lobbyPlayersTextEl.textContent = `Sala ${room.code} • ${room.players.length} jogador(es) na sala`;
+          const names = room.players.map((p) => p.nickname).join(', ');
+          this.lobbyPlayersTextEl.textContent = `Sala ${room.code} • ${room.players.length} jogador(es): ${names}`;
         }
         if (this.lobbyStartBtn) {
           this.lobbyStartBtn.style.display = room.isHost ? 'inline-block' : 'none';
@@ -746,6 +747,9 @@ export class KanbanGameView {
           this.showToast('🚀 Partida iniciada! Leve mais cards para a raia certa!', 'ok');
         }
       }
+    }
+    if (this.scoreboardEl) {
+      this.scoreboardEl.style.display = room.status === 'lobby' ? 'none' : 'block';
     }
 
     // Sincroniza jogadores remotos (quem saiu some imediatamente!)
@@ -996,7 +1000,7 @@ export class KanbanGameView {
       const lobbyBanner = document.createElement('div');
       lobbyBanner.style.cssText = [
         'position:absolute',
-        isNarrow ? 'top:108px' : 'top:66px',
+        isNarrow ? 'top:148px' : 'top:66px',
         'left:50%',
         'transform:translateX(-50%)',
         'display:flex',
@@ -1054,7 +1058,7 @@ export class KanbanGameView {
       const scoreboard = document.createElement('div');
       scoreboard.style.cssText = [
         'position:absolute',
-        isNarrow ? 'top:162px;right:10px' : 'top:72px;right:14px',
+        isNarrow ? 'top:148px;right:10px' : 'top:72px;right:14px',
         'padding:8px 12px',
         'background:rgba(7,13,26,0.88)',
         'border:1px solid rgba(56,189,248,0.35)',
