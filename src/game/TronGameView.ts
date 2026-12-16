@@ -125,6 +125,10 @@ export class TronGameView {
   private p2BadgeEl?: HTMLElement;
   private trailTouchBtn?: HTMLButtonElement;
   private trailHudBtn?: HTMLButtonElement;
+  private bgmAudio: HTMLAudioElement | null = null;
+  private bgmMuted = false;
+  private bgmVolume = 0.45;
+  private muteBtn?: HTMLButtonElement;
   private raf = 0;
   private lastTs = 0;
   private frameCount = 0;
@@ -212,8 +216,40 @@ export class TronGameView {
     window.addEventListener('keydown', this.onKeyDownBound);
 
     this.lastTs = performance.now();
+    this.initBgm();
     this.playSynthTone(440, 0.12, 'sawtooth');
     this.loop(this.lastTs);
+  }
+
+  private initBgm(): void {
+    try {
+      this.bgmMuted = localStorage.getItem('bumptop.tron.bgmMuted') === '1';
+      const savedVol = Number(localStorage.getItem('bumptop.tron.bgmVolume'));
+      if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) {
+        this.bgmVolume = savedVol;
+      }
+      const audio = new Audio('/audio/tron-theme.mp3');
+      audio.loop = true;
+      audio.volume = this.bgmVolume;
+      audio.muted = this.bgmMuted;
+      this.bgmAudio = audio;
+      this.syncAudioUi();
+      void audio.play().catch(() => {
+        // Fallback caso o navegador exija interação adicional
+      });
+    } catch {
+      // Sem suporte a Audio (ex.: ambiente headless)
+    }
+  }
+
+  private syncAudioUi(): void {
+    if (this.muteBtn) {
+      this.muteBtn.textContent = this.bgmMuted ? '🔇' : '🔊';
+      this.muteBtn.title = this.bgmMuted ? 'Ativar som' : 'Desabilitar som';
+      this.muteBtn.style.borderColor = this.bgmMuted
+        ? 'rgba(244,63,94,0.6)'
+        : 'rgba(56,189,248,0.45)';
+    }
   }
 
   /** Adiciona grade neon e borda luminosa sobre o piso/paredes reais da caixa BumpTop. */
@@ -434,6 +470,53 @@ export class TronGameView {
     this.trailHudBtn.addEventListener('click', () => this.togglePlayerTrail('p1'));
     actionsRow.appendChild(this.trailHudBtn);
 
+    const audioBox = document.createElement('div');
+    audioBox.style.cssText =
+      'display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:8px;background:rgba(15,23,42,0.82);border:1px solid rgba(56,189,248,0.35);';
+
+    this.muteBtn = document.createElement('button');
+    this.muteBtn.type = 'button';
+    this.muteBtn.style.cssText =
+      'border:none;background:transparent;color:#e2e8f0;font-size:15px;cursor:pointer;padding:2px 4px;';
+    this.muteBtn.addEventListener('click', () => {
+      this.bgmMuted = !this.bgmMuted;
+      if (this.bgmAudio) this.bgmAudio.muted = this.bgmMuted;
+      try {
+        localStorage.setItem('bumptop.tron.bgmMuted', this.bgmMuted ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this.syncAudioUi();
+    });
+
+    const volSlider = document.createElement('input');
+    volSlider.type = 'range';
+    volSlider.min = '0';
+    volSlider.max = '1';
+    volSlider.step = '0.05';
+    volSlider.value = String(this.bgmVolume);
+    volSlider.title = 'Volume da música de fundo';
+    volSlider.style.cssText = 'width:62px;accent-color:#38bdf8;cursor:pointer;';
+    volSlider.addEventListener('input', () => {
+      this.bgmVolume = Number(volSlider.value);
+      if (this.bgmAudio) {
+        this.bgmAudio.volume = this.bgmVolume;
+        if (this.bgmVolume > 0 && this.bgmMuted) {
+          this.bgmMuted = false;
+          this.bgmAudio.muted = false;
+          this.syncAudioUi();
+        }
+      }
+      try {
+        localStorage.setItem('bumptop.tron.bgmVolume', String(this.bgmVolume));
+      } catch {
+        // ignore
+      }
+    });
+    audioBox.append(this.muteBtn, volSlider);
+    actionsRow.appendChild(audioBox);
+    this.syncAudioUi();
+
     if (this.engine.mode !== 'online') {
       const restartBtn = document.createElement('button');
       restartBtn.type = 'button';
@@ -604,6 +687,10 @@ export class TronGameView {
     this.statusRankingEl.style.display = 'none';
     this.statusOverlay.style.display = 'none';
     this.updateHud();
+    if (this.bgmAudio) {
+      this.bgmAudio.currentTime = 0;
+      void this.bgmAudio.play().catch(() => {});
+    }
     this.playSynthTone(520, 0.1, 'sawtooth');
   }
 
@@ -642,7 +729,13 @@ export class TronGameView {
       } else {
         this.engine.level = 1;
         this.engine.score = 0;
+        if (this.bgmAudio) {
+          this.bgmAudio.currentTime = 0;
+        }
       }
+    }
+    if (this.bgmAudio && this.bgmAudio.paused) {
+      void this.bgmAudio.play().catch(() => {});
     }
     this.clearArenaVisuals();
     this.engine.resetRound();
@@ -651,6 +744,10 @@ export class TronGameView {
     this.statusRankingEl.style.display = 'none';
     this.statusOverlay.style.display = 'none';
     this.updateHud();
+    if (this.bgmAudio) {
+      this.bgmAudio.currentTime = 0;
+      void this.bgmAudio.play().catch(() => {});
+    }
     this.playSynthTone(520, 0.1, 'sawtooth');
   }
 
@@ -1163,6 +1260,7 @@ export class TronGameView {
   }
 
   private playSynthTone(freq: number, dur: number, type: OscillatorType): void {
+    if (this.bgmMuted) return;
     try {
       const Ctx = window.AudioContext;
       if (!Ctx) return;
@@ -1193,6 +1291,11 @@ export class TronGameView {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio.src = '';
+      this.bgmAudio = null;
+    }
     window.removeEventListener('keydown', this.onKeyDownBound);
     this.clearArenaVisuals();
     for (const m of this.trailMatCache.values()) m.dispose();
