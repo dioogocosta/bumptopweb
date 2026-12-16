@@ -220,6 +220,8 @@ export class KanbanGameView {
   private walkPhase = 0;
   private jumpOffset = 0;
   private jumpVel = 0;
+  private camX = 0;
+  private camZ = 18;
 
   private cards: KanbanCardEntity[] = [];
   private draggedCard: KanbanCardEntity | null = null;
@@ -513,16 +515,22 @@ export class KanbanGameView {
       'color:#e2e8f0',
     ].join(';');
 
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
+
     const topBar = document.createElement('div');
     topBar.style.cssText = [
       'position:absolute',
-      'top:14px',
+      'top:10px',
       'left:50%',
       'transform:translateX(-50%)',
       'display:flex',
       'align-items:center',
-      'gap:16px',
-      'padding:10px 18px',
+      'justify-content:center',
+      'flex-wrap:wrap',
+      'width:max-content',
+      'max-width:calc(100vw - 16px)',
+      `gap:${isNarrow ? '6px 10px' : '14px'}`,
+      `padding:${isNarrow ? '8px 12px' : '10px 18px'}`,
       'background:rgba(7,13,26,0.9)',
       'border:1px solid rgba(56,189,248,0.45)',
       'border-radius:14px',
@@ -531,22 +539,23 @@ export class KanbanGameView {
     ].join(';');
 
     this.charBadgeEl = document.createElement('div');
-    this.charBadgeEl.style.cssText = 'font-weight:700;color:#38bdf8;font-size:14px;';
+    this.charBadgeEl.style.cssText = 'font-weight:700;color:#38bdf8;font-size:13px;white-space:nowrap;';
     this.charBadgeEl.textContent = `🧱 ${this.characterDef.name}`;
     topBar.appendChild(this.charBadgeEl);
 
     this.timerEl = document.createElement('span');
-    this.timerEl.style.cssText = 'font-variant-numeric:tabular-nums;font-weight:700;font-size:15px;';
+    this.timerEl.style.cssText =
+      'font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;white-space:nowrap;';
     this.timerEl.textContent = '⏱ 00:00';
     topBar.appendChild(this.timerEl);
 
     this.scoreEl = document.createElement('span');
-    this.scoreEl.style.cssText = 'font-weight:700;color:#fbbf24;font-size:15px;';
+    this.scoreEl.style.cssText = 'font-weight:700;color:#fbbf24;font-size:14px;white-space:nowrap;';
     this.scoreEl.textContent = '⭐ 0 pts';
     topBar.appendChild(this.scoreEl);
 
     this.progressEl = document.createElement('span');
-    this.progressEl.style.cssText = 'font-weight:600;color:#4ade80;font-size:14px;';
+    this.progressEl.style.cssText = 'font-weight:600;color:#4ade80;font-size:13px;white-space:nowrap;';
     this.progressEl.textContent = `0 / ${this.cards.length}`;
     topBar.appendChild(this.progressEl);
 
@@ -598,31 +607,32 @@ export class KanbanGameView {
     const hint = document.createElement('div');
     hint.style.cssText = [
       'position:absolute',
-      'bottom:14px',
-      'left:50%',
-      'transform:translateX(-50%)',
-      'padding:8px 14px',
+      isNarrow ? 'bottom:16px;right:14px;left:auto;transform:none;max-width:52vw;' : 'bottom:14px;left:50%;transform:translateX(-50%);',
+      'padding:7px 12px',
       'background:rgba(7,13,26,0.82)',
       'border:1px solid rgba(56,189,248,0.28)',
       'border-radius:10px',
-      'font-size:12px',
+      `font-size:${isNarrow ? '11px' : '12px'}`,
       'color:#94a3b8',
     ].join(';');
-    hint.textContent =
-      'Mover: WASD ou Setas • Pegar / Soltar card: Espaço (ou clique e arraste com o mouse)';
+    hint.textContent = isNarrow
+      ? 'Andar: setas • Pegar/Soltar: botão ✋ (câmera segue o boneco)'
+      : 'Mover: WASD ou Setas • Pegar / Soltar card: Espaço (ou clique e arraste com o mouse)';
     hud.appendChild(hint);
 
     // Toast
     this.toastEl = document.createElement('div');
     this.toastEl.style.cssText = [
       'position:absolute',
-      'top:76px',
+      isNarrow ? 'top:106px' : 'top:76px',
       'left:50%',
       'transform:translateX(-50%)',
-      'padding:10px 18px',
+      'max-width:90vw',
+      'text-align:center',
+      'padding:10px 16px',
       'border-radius:10px',
       'font-weight:700',
-      'font-size:14px',
+      'font-size:13px',
       'opacity:0',
       'transition:opacity 0.2s',
       'pointer-events:none',
@@ -630,27 +640,33 @@ export class KanbanGameView {
     hud.appendChild(this.toastEl);
 
     // Touch D-Pad for mobile/tablet
+    const dpadSize = isNarrow ? 46 : 40;
     const dpad = document.createElement('div');
     dpad.style.cssText = [
       'position:absolute',
-      'bottom:54px',
-      'left:18px',
+      isNarrow ? 'bottom:16px' : 'bottom:54px',
+      'left:14px',
       'display:grid',
-      'grid-template-columns:repeat(3,40px)',
-      'grid-template-rows:repeat(3,40px)',
-      'gap:4px',
+      `grid-template-columns:repeat(3,${dpadSize}px)`,
+      `grid-template-rows:repeat(3,${dpadSize}px)`,
+      'gap:5px',
       'pointer-events:auto',
+      'touch-action:none',
+      'user-select:none',
     ].join(';');
     const mkPadBtn = (label: string, dx: number, dz: number) => {
       const btn = document.createElement('button');
       btn.textContent = label;
       btn.style.cssText = [
-        'border-radius:8px',
-        'border:1px solid rgba(56,189,248,0.35)',
-        'background:rgba(15,23,42,0.75)',
+        'border-radius:10px',
+        'border:1px solid rgba(56,189,248,0.45)',
+        'background:rgba(15,23,42,0.82)',
         'color:#e2e8f0',
         'font-weight:700',
+        'font-size:16px',
         'cursor:pointer',
+        'touch-action:none',
+        'user-select:none',
       ].join(';');
       const down = (e: Event) => {
         e.preventDefault();
@@ -663,6 +679,7 @@ export class KanbanGameView {
       };
       btn.addEventListener('pointerdown', down);
       btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointercancel', up);
       btn.addEventListener('pointerleave', up);
       return btn;
     };
@@ -1157,7 +1174,21 @@ export class KanbanGameView {
     });
   }
 
-  private updateCamera(): void {
+  private updateCamera(dt = 0.05): void {
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 860;
+    if (isNarrow) {
+      const targetX = THREE.MathUtils.clamp(this.playerX * 0.9, -10.5, 10.5);
+      const targetZ = THREE.MathUtils.clamp(this.playerZ * 0.45 + 16.5, 12.5, 22);
+      const alpha = Math.min(1, dt * 7);
+      this.camX += (targetX - this.camX) * alpha;
+      this.camZ += (targetZ - this.camZ) * alpha;
+      this.host.renderer.setCameraOverride(
+        { x: this.camX, y: 18.5, z: this.camZ },
+        { x: this.camX * 0.95, y: 0, z: this.camZ - 18.5 },
+      );
+      return;
+    }
+
     this.host.renderer.setCameraOverride(
       { x: 0, y: 18, z: 18 },
       { x: 0, y: 0, z: -1 },
@@ -1295,6 +1326,7 @@ export class KanbanGameView {
       }
     }
 
+    this.updateCamera(dt);
     this.host.renderer.render();
     this.rafId = requestAnimationFrame(this.loop);
   };
