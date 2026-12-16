@@ -2445,8 +2445,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                           const { submitKanbanScore } = await import('../game/kanbanRanking');
                           return submitKanbanScore({
                             userName:
-                              taigaMe?.username ||
                               taigaMe?.fullName ||
+                              taigaMe?.username ||
                               defaultNick ||
                               appSession?.email?.split('@')[0] ||
                               'Jogador',

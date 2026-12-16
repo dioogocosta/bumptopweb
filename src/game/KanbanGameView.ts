@@ -932,7 +932,8 @@ export class KanbanGameView {
       'border-radius:16px',
       'padding:28px 34px',
       'text-align:center',
-      'max-width:420px',
+      'width:92vw',
+      'max-width:480px',
       'color:#f8fafc',
       'box-shadow:0 20px 60px rgba(0,0,0,0.6)',
     ].join(';');

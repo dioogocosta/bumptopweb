@@ -20,6 +20,16 @@ export interface KanbanRankingResponse {
 
 const LOCAL_KANBAN_RANK_KEY = 'bumptop.kanban.ranking.v1';
 
+/** Mascara CPF (11 dígitos, com ou sem pontuação) para conformidade com a LGPD. */
+export function maskSensitiveUser(raw: string): string {
+  const s = raw.trim();
+  const digits = s.replace(/\D/g, '');
+  if (digits.length === 11 && /^[\d.\-\s]+$/.test(s)) {
+    return `${digits.slice(0, 3)}.***.***-${digits.slice(9, 11)}`;
+  }
+  return s;
+}
+
 export function formatKanbanTime(seconds: number): string {
   const s = Math.max(0, seconds);
   const mins = Math.floor(s / 60);
@@ -97,7 +107,7 @@ export async function submitKanbanScore(opts: {
   taigaToken?: string | null;
   taigaName?: string | null;
 }): Promise<KanbanRankingResponse> {
-  const cleanUser = opts.userName.trim() || 'Jogador';
+  const cleanUser = maskSensitiveUser(opts.userName.trim() || 'Jogador');
   const cleanTime = Math.max(0.01, Number(opts.timeSeconds.toFixed(2)));
 
   // Atualiza ranking local imediatamente
@@ -179,31 +189,39 @@ export function renderKanbanRankingBox(
   const table = document.createElement('div');
   table.className = 'tron-ranking-table';
 
+  const rowGridStyle =
+    'display:grid;grid-template-columns:32px minmax(0,1.25fr) minmax(0,1fr) 72px;gap:10px;align-items:center;';
+
   const head = document.createElement('div');
   head.className = 'tron-ranking-row head';
+  head.style.cssText = rowGridStyle;
   head.innerHTML =
     '<span>#</span>' +
     '<span>USUÁRIO</span>' +
     '<span>PERSONAGEM</span>' +
-    '<span>TEMPO</span>';
+    '<span style="text-align:right;">TEMPO</span>';
   table.appendChild(head);
 
   for (const r of data.ranking.slice(0, 10)) {
     const row = document.createElement('div');
     row.className = r.isMe ? 'tron-ranking-row me' : 'tron-ranking-row';
+    row.style.cssText = rowGridStyle;
 
     const cPos = document.createElement('span');
     cPos.textContent = r.rank <= 3 ? ['🥇', '🥈', '🥉'][r.rank - 1]! : `${r.rank}º`;
 
     const cUser = document.createElement('span');
     cUser.className = 'tron-ranking-nick';
-    cUser.textContent = r.userName;
+    cUser.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    cUser.textContent = maskSensitiveUser(r.userName);
 
     const cChar = document.createElement('span');
+    cChar.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
     cChar.textContent = r.characterName;
 
     const cTime = document.createElement('span');
     cTime.className = 'tron-ranking-score';
+    cTime.style.textAlign = 'right';
     cTime.textContent = formatKanbanTime(r.bestTimeSeconds);
 
     row.append(cPos, cUser, cChar, cTime);
