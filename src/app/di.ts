@@ -2159,7 +2159,20 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
     void repo.saveScene(world.toSnapshot()).catch(() => {});
     void flushCloudSyncNow();
-    reopenBoxesPanel();
+    refreshBoxes();
+    if (tplKind || type === 'sprint' || type === 'backlog') {
+      overlay.hideBoxesPanel();
+      if (buildingView.isVisible()) {
+        buildingView.hide(() => {
+          overlay.showBuildingBack();
+        });
+      } else {
+        overlay.showBuildingBack();
+      }
+    } else {
+      reopenBoxesPanel();
+    }
+    world.setCurrentBox(box.id);
     world.flyToBox(box.id);
     if ((tplKind === 'taiga' || type === 'sprint' || type === 'backlog') && project) {
       void loadTaigaBoardIntoBox(box.id, project, sprintId);
