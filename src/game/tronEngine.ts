@@ -187,8 +187,8 @@ export class TronEngine {
     dir: Direction,
     speed: number,
   ): void {
-    // Jogadores humanos começam com o rastro desligado (ligam/desligam com Espaço / botão)
-    const trailActive = !isPlayer;
+    // Jogadores humanos (incluindo remotos no modo online) começam com o rastro desligado
+    const trailActive = this.mode !== 'online' && !isPlayer;
     let segId: number | null = null;
     if (trailActive) {
       segId = this.nextSegId++;
@@ -330,6 +330,7 @@ export class TronEngine {
       c.dir = dir;
     }
     c.alive = alive;
+    c.trailActive = trailActive;
     if (c.isPlayer) return;
 
     const existing = this.segments.filter((s) => s.ownerId === id);
@@ -444,17 +445,19 @@ export class TronEngine {
     const dt = Math.min(dtRaw, 0.05);
     const events: TronEvent[] = [];
 
-    // 1) Decisão da IA dos bots
-    this.botTurnTimer += dt;
-    for (const c of this.cycles) {
-      if (c.isPlayer || !c.alive) continue;
-      c.botCooldown = Math.max(0, c.botCooldown - dt);
-      if (c.botCooldown <= 0 && c.segDist >= 2.0) {
-        const nextDir = this.decideBotDirection(c);
-        if (nextDir !== c.dir) {
-          this.applyTurn(c, nextDir);
-          c.botCooldown = 0.22;
-          events.push({ type: 'turn', cycleId: c.id, color: c.color, x: c.x, z: c.z });
+    // 1) Decisão da IA dos bots (apenas em modos offline; no online todos são humanos)
+    if (this.mode !== 'online') {
+      this.botTurnTimer += dt;
+      for (const c of this.cycles) {
+        if (c.isPlayer || !c.alive) continue;
+        c.botCooldown = Math.max(0, c.botCooldown - dt);
+        if (c.botCooldown <= 0 && c.segDist >= 2.0) {
+          const nextDir = this.decideBotDirection(c);
+          if (nextDir !== c.dir) {
+            this.applyTurn(c, nextDir);
+            c.botCooldown = 0.22;
+            events.push({ type: 'turn', cycleId: c.id, color: c.color, x: c.x, z: c.z });
+          }
         }
       }
     }
@@ -471,11 +474,13 @@ export class TronEngine {
       c.segDist += dist;
 
       if (this.mode === 'online' && !c.isPlayer) {
-        // Estende o último segmento remoto suavemente até a próxima sincronização
-        const last = [...this.segments].reverse().find((s) => s.ownerId === c.id);
-        if (last) {
-          last.x2 = c.x;
-          last.z2 = c.z;
+        // Estende o último segmento remoto apenas enquanto o rastro remoto estiver ativo
+        if (c.trailActive) {
+          const last = [...this.segments].reverse().find((s) => s.ownerId === c.id);
+          if (last) {
+            last.x2 = c.x;
+            last.z2 = c.z;
+          }
         }
         continue;
       }

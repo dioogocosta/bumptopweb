@@ -106,4 +106,36 @@ describe('TronEngine (Light Cycles)', () => {
     expect(engine.winner).toBe('p1');
     expect(engine.p1Wins).toBe(1);
   });
+
+  it('modo online inicia todos os jogadores com rastro desligado e sem paredes fantasma', () => {
+    const engine = new TronEngine({
+      halfSize: 80,
+      mode: 'online',
+      playerColor: 'blue',
+      onlineRoster: [
+        { id: 'u1', color: 'blue', slot: 0, isLocal: true },
+        { id: 'u2', color: 'red', slot: 1, isLocal: false },
+      ],
+    });
+    expect(engine.cycles).toHaveLength(2);
+    expect(engine.cycles.every((c) => !c.trailActive)).toBe(true);
+    expect(engine.segments).toHaveLength(0);
+
+    // Avança sem ativar rastro: nenhum segmento deve ser criado e remoto não vira como bot
+    const remoteDirBefore = engine.cycles.find((c) => c.id === 'u2')!.dir;
+    for (let i = 0; i < 20; i++) engine.step(0.05);
+    expect(engine.segments).toHaveLength(0);
+    expect(engine.cycles.find((c) => c.id === 'u2')!.dir).toBe(remoteDirBefore);
+
+    // Quando o remoto liga o rastro e envia segmento, passa a estender; ao desligar, para de estender
+    engine.applyIncrementalRemoteSegments('u2', 0, [{ x1: 0, z1: -10, x2: 0, z2: -5 }], 0, -5, 2, true, true);
+    expect(engine.cycles.find((c) => c.id === 'u2')!.trailActive).toBe(true);
+    expect(engine.segments).toHaveLength(1);
+
+    engine.applyIncrementalRemoteSegments('u2', 0, [], 0, 2, 2, true, false);
+    expect(engine.cycles.find((c) => c.id === 'u2')!.trailActive).toBe(false);
+    const z2Before = engine.segments[0]!.z2;
+    engine.step(0.05);
+    expect(engine.segments[0]!.z2).toBe(z2Before);
+  });
 });
