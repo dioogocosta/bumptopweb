@@ -214,7 +214,6 @@ async function loadRecentVoiceChunks(
   sinceTs: number,
   now: number,
 ): Promise<KanbanVoiceChunk[]> {
-  await db.prepare(`DELETE FROM kanban_voice_chunks WHERE room_code = ? AND created_at < ?`).bind(roomCode, now - 4000).run();
   const minTs = Math.max(sinceTs, now - 3500);
   const rows = await db
     .prepare(
@@ -581,12 +580,13 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
       const freshRow = roomChanged
         ? await db.prepare(`SELECT * FROM kanban_rooms WHERE code = ?`).bind(code).first<KanbanRoomRow>()
         : row;
-      const mergedPlayers = await loadMergedPlayers(db, freshRow!);
       const sinceVoice = Number(body.sinceVoice ?? 0);
-      const voiceChunks =
+      const [mergedPlayers, voiceChunks] = await Promise.all([
+        loadMergedPlayers(db, freshRow!),
         Number(freshRow!.voice_enabled) === 1
-          ? await loadRecentVoiceChunks(db, code, playerId, sinceVoice, now)
-          : [];
+          ? loadRecentVoiceChunks(db, code, playerId, sinceVoice, now)
+          : Promise.resolve([]),
+      ]);
       return json({ room: formatRoomResponse(freshRow!, playerId, mergedPlayers, cards, voiceChunks) });
     }
 
