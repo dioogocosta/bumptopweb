@@ -428,26 +428,10 @@ export async function fetchSprintStories(milestoneId: number): Promise<TaigaStor
   }));
 }
 
-/** Lista as user stories de um projeto (slug → id → stories, máx. 200). */
+/** Lista apenas as user stories do Backlog de um projeto (sem sprint/milestone atribuída). */
 export async function fetchTaigaStories(slug: string): Promise<TaigaStory[]> {
   const projectId = await resolveProjectId(slug);
-  const us = await getJson<
-    Array<{
-      id: number;
-      ref: number;
-      subject: string;
-      status_extra_info?: { name?: string; color?: string; is_closed?: boolean };
-    }>
-  >(`/userstories?project=${projectId}&limit=200`);
-  if (!Array.isArray(us)) return [];
-  return us.map((s) => ({
-    id: s.id,
-    ref: s.ref ?? 0,
-    subject: s.subject || `#${s.ref}`,
-    statusName: s.status_extra_info?.name || 'Backlog',
-    statusColor: s.status_extra_info?.color || '#8b5cf6',
-    isClosed: !!s.status_extra_info?.is_closed,
-  }));
+  return fetchTaigaBacklogStories(projectId);
 }
 
 export async function fetchTaigaEpics(

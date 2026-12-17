@@ -4,7 +4,7 @@
  * `pickMyProjects` deve ficar só com os de MEMBRO.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { pickMyProjects, fetchTaigaProjects, type TaigaProject } from '@taiga/taiga';
+import { pickMyProjects, fetchTaigaProjects, fetchTaigaStories, type TaigaProject } from '@taiga/taiga';
 
 const p = (slug: string, isMember?: boolean): TaigaProject => ({
   id: 1,
@@ -68,5 +68,29 @@ describe('fetchTaigaProjects — parse das flags do Taiga (PR4.14)', () => {
     ]);
     // e o isolamento conjunto → só os do usuário
     expect(pickMyProjects(all).map((x) => x.slug)).toEqual(['meu', 'dono']);
+  });
+
+  it('fetchTaigaStories traz apenas user stories sem sprint (milestone === null)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/projects/by_slug')) {
+          return new Response(JSON.stringify({ id: 55, slug: 'cgsd-sis-marcos-prescricionais-ii' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify([
+            { id: 1, ref: 89, subject: 'HU Backlog 1', milestone: null },
+            { id: 2, ref: 8, subject: 'HU Backlog 2', milestone: null },
+            { id: 3, ref: 50, subject: 'HU na Sprint', milestone: 999 },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+    const stories = await fetchTaigaStories('cgsd-sis-marcos-prescricionais-ii');
+    expect(stories.map((s) => s.ref)).toEqual([89, 8]);
   });
 });
