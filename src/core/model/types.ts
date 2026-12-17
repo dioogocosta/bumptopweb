@@ -250,6 +250,8 @@ export interface BoxEntityData {
   isFavorite?: boolean;
   /** Categoria generalista do andar/projeto (Pessoal, Taiga ou Negócio). */
   category?: BoxCategory;
+  /** Visão explícita a que a caixa pertence ('personal' | 'work'). */
+  viewScope?: 'personal' | 'work';
   /** Nome do cliente (para cenários de Negócio — mesmo cliente pode ter vários negócios). */
   clientName?: string;
   /** Orçamento distinto do negócio. */

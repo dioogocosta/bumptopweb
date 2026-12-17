@@ -3947,6 +3947,7 @@ export class World {
         // PR4.16 — favorito do usuário (filtro do painel de andares)
         if (b.isFavorite === true) nova.isFavorite = true;
         if (b.category) nova.category = b.category;
+        if (b.viewScope === 'personal' || b.viewScope === 'work') nova.viewScope = b.viewScope;
         if (typeof b.clientName === 'string' && b.clientName) nova.clientName = b.clientName;
         if (typeof b.budget === 'string' && b.budget) nova.budget = b.budget;
         if (b.businessStatus) nova.businessStatus = b.businessStatus;

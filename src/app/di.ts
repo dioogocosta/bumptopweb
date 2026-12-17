@@ -194,7 +194,11 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       const stories = await fetchTaigaStories(box.taigaProject);
       const n = world.syncBoxStories(boxId, stories);
       if (n === 0) overlay.toast(t('toast.backlogEmpty', { slug: box.taigaProject }));
-      else if (n > 0) overlay.toast(t('toast.backlogSynced', { name: box.name, n }));
+      else if (n > 0) {
+        overlay.toast(t('toast.backlogSynced', { name: box.name, n }));
+        await repo.saveScene(world.toSnapshot()).catch(() => {});
+        void flushCloudSyncNow();
+      }
     } catch (err) {
       overlay.toast(err instanceof TaigaError ? t(err.message) : t('ui.taiga.httpError'));
     }
@@ -464,7 +468,11 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       const n = world.syncSprintStories(boxId, stories, milestoneId, sprintName);
       overlay.setSprintBadge(sprintName || `Sprint #${milestoneId}`, true);
       if (n === 0) overlay.toast(t('toast.backlogEmpty', { slug: box.taigaProject }));
-      else if (n > 0) overlay.toast(t('toast.backlogSynced', { name: box.name, n }));
+      else if (n > 0) {
+        overlay.toast(t('toast.backlogSynced', { name: box.name, n }));
+        await repo.saveScene(world.toSnapshot()).catch(() => {});
+        void flushCloudSyncNow();
+      }
     } catch (err) {
       overlay.toast(err instanceof TaigaError ? t(err.message) : t('ui.taiga.httpError'));
     }
@@ -553,19 +561,29 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
    * PR4.16 â€” recalcula as caixas visÃ­veis (isolamento Taiga Ã— visÃ£o ativa)
    * e sincroniza lista, pilha 3D, resumo e botÃ£o ðŸ /ðŸ¢ do HUD.
    */
+  const isWorkBox = (b: BoxEntityData): boolean => {
+    if (b.viewScope === 'work') return true;
+    if (b.viewScope === 'personal') return false;
+    return !!(
+      b.taigaProject ||
+      b.category === 'taiga' ||
+      b.category === 'negocio' ||
+      b.type === 'backlog' ||
+      b.type === 'sprint'
+    );
+  };
+
   const refreshBoxes = (): void => {
     const base = world
       .listBoxes()
       .filter((b) => mySlugs === null || !b.taigaProject || mySlugs.has(b.taigaProject));
     let vis =
       viewMode === 'work'
-        ? base.filter((b) => !!b.taigaProject)
-        : base.filter((b) => !b.taigaProject);
-    // PrÃ©dio 2 sem nenhuma caixa (Taiga desconectado/sem projetos) â†’ volta
-    // pro prÃ©dio 1 em vez de mostrar uma visÃ£o vazia sem explicaÃ§Ã£o.
+        ? base.filter((b) => isWorkBox(b))
+        : base.filter((b) => !isWorkBox(b));
     if (viewMode === 'work' && vis.length === 0) {
       viewMode = 'personal';
-      vis = base.filter((b) => !b.taigaProject);
+      vis = base.filter((b) => !isWorkBox(b));
     }
     viewBoxes = vis;
     // Caixa ativa fora da visÃ£o atual? Pula para a primeira da visÃ£o â€”
@@ -822,11 +840,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     if (appSession) {
       try {
         const remote = await auth.getRemoteScene();
-        if (remote && Array.isArray(remote.objects) && remote.objects.length > 0) {
+        const remoteHasBoxes = !!(remote && Array.isArray(remote.boxes) && remote.boxes.length > 1);
+        if (remote && ((Array.isArray(remote.objects) && remote.objects.length > 0) || remoteHasBoxes)) {
           world.loadSnapshot(remote);
+          blueprint.sync(world);
           await repo.saveScene(world.toSnapshot()).catch(() => {});
           loadedFromCloud = true;
-          overlay.toast(t('toast.cloudRestored', { n: remote.objects.length }));
+          overlay.toast(t('toast.cloudRestored', { n: remote.objects?.length ?? 0 }));
         } else {
           overlay.toast(t('toast.cloudEmpty'));
         }
@@ -843,6 +863,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           const hasBoxes = !!(saved && Array.isArray(saved.boxes) && saved.boxes.length > 1);
           if (saved && ((Array.isArray(saved.objects) && saved.objects.length > 0) || hasBoxes)) {
             world.loadSnapshot(saved);
+            blueprint.sync(world);
           } else if (!me) {
             seedDemoScene(world);
           }
@@ -944,13 +965,13 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
 
     // 5) Caixas exibidas: isolamento Taiga (sÃ³ MEUS projetos) Ã— visÃ£o ativa
     //    (prÃ©dio 1 pessoal Ã— prÃ©dio 2 trabalho). Sem Taiga, sÃ³ o pessoal.
-    if (me) {
+    if (me || world.listBoxes().some(isWorkBox)) {
       const savedView = await repo.getSetting<string>('viewMode', 'personal').catch(() => 'personal');
       viewMode = savedView === 'work' ? 'work' : 'personal';
     } else {
       viewMode = 'personal';
     }
-    overlay.setViewSwitchVisible(!!me);
+    overlay.setViewSwitchVisible(!!me || world.listBoxes().some(isWorkBox));
     refreshBoxes();
 
     // PR4.14/4.16 â€” saiu do muro (login/cadastro): reabre o dashboard e
@@ -2126,6 +2147,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
       type as 'comum' | 'root' | 'kanban' | 'backlog' | 'sprint',
       project,
     );
+    const targetScope: 'personal' | 'work' =
+      tplKind === 'negocio' || tplKind === 'taiga' || type === 'backlog' || type === 'sprint' || !!project
+        ? 'work'
+        : tplKind === 'personal'
+          ? 'personal'
+          : viewMode;
+    box.viewScope = targetScope;
+
     if (project && tplKind === 'taiga') box.taigaProject = project;
     if (sprintId !== undefined) {
       box.taigaSprintId = sprintId;
@@ -2135,18 +2164,14 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
     if (tplKind) {
       world.applyBoxTemplate(box.id, tplKind);
-      blueprint.sync(world);
-    } else if (type === 'sprint' || type === 'backlog') {
-      world.applyBoxTemplate(box.id, 'taiga');
-      blueprint.sync(world);
     }
-    // PR4.16 â€” caixa nova fora da visÃ£o atual (pessoal Ã— trabalho)? A visÃ£o
-    // acompanha para a pessoa ver o que acabou de criar.
-    if ((viewMode === 'work') !== !!project) {
-      viewMode = project ? 'work' : 'personal';
+    blueprint.sync(world);
+    if (viewMode !== targetScope) {
+      viewMode = targetScope;
       overlay.setViewMode(viewMode);
       repo.setSetting('viewMode', viewMode).catch(() => {});
     }
+    overlay.setViewSwitchVisible(!!getTaigaToken() || world.listBoxes().some(isWorkBox));
     overlay.toast(t('toast.boxCreated', { name: box.name }));
     if (project && typeof localStorage !== 'undefined') {
       const ownerKey = localStorage.getItem('bumptop.sceneOwner') || 'anon';
@@ -2174,11 +2199,32 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     }
     world.setCurrentBox(box.id);
     world.flyToBox(box.id);
-    if ((tplKind === 'taiga' || type === 'sprint' || type === 'backlog') && project) {
-      void loadTaigaBoardIntoBox(box.id, project, sprintId);
-    } else {
-      void syncBacklog(box.id);
-      void syncSprint(box.id);
+    if (tplKind === 'taiga') {
+      void loadTaigaBoardIntoBox(box.id, project || undefined, sprintId);
+    } else if (type === 'backlog') {
+      if (!box.taigaProject && getTaigaToken()) {
+        void fetchTaigaProjects()
+          .then((all) => {
+            const first = pickMyProjects(all)[0];
+            if (first) box.taigaProject = first.slug;
+            return syncBacklog(box.id);
+          })
+          .catch(() => syncBacklog(box.id));
+      } else {
+        void syncBacklog(box.id);
+      }
+    } else if (type === 'sprint') {
+      if (!box.taigaProject && getTaigaToken()) {
+        void fetchTaigaProjects()
+          .then((all) => {
+            const first = pickMyProjects(all)[0];
+            if (first) box.taigaProject = first.slug;
+            return syncSprint(box.id, sprintId, sprintName);
+          })
+          .catch(() => syncSprint(box.id, sprintId, sprintName));
+      } else {
+        void syncSprint(box.id, sprintId, sprintName);
+      }
     }
   });
   overlayRoot.addEventListener('boxrename', (e) => {
@@ -2636,7 +2682,8 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
         await repo.saveScene(snap).catch(() => {});
       }
       if (!auth.current()) return false;
-      if (snap.objects.length === 0 || isDemoSeedSnapshot(snap)) return false;
+      const hasContent = snap.objects.length > 0 || (snap.boxes?.length ?? 0) > 1;
+      if (!hasContent || isDemoSeedSnapshot(snap)) return false;
       return await auth.putRemoteScene(snap);
     } finally {
       cloudSyncInFlight = false;
