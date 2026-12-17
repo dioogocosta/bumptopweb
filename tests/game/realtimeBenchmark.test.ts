@@ -295,4 +295,67 @@ describe('Realtime Architecture: InterpolationBuffer & GameRoomDO Benchmarks', (
       }
     }
   });
+
+  it('preserves previous wall segments on turn when GameRoomDO broadcasts td with baseSegIdx=0 and [seg0, seg1]', async () => {
+    const mock = createMockDoState();
+    const doInstance = new GameRoomDO(mock.state, {} as never);
+    const ws0 = new MockWebSocket();
+    ws0.serializeAttachment({ playerId: 'tu_0', nickname: 'P0' });
+    const ws1 = new MockWebSocket();
+    ws1.serializeAttachment({ playerId: 'tu_1', nickname: 'P1' });
+    mock.sockets.push(ws0, ws1);
+
+    await mock.state.storage.put('room', {
+      game: 'tron',
+      code: '77778',
+      hostUserId: 'tu_0',
+      status: 'playing',
+      voiceEnabled: false,
+      matchGen: 1,
+      seq: 1,
+      cards: [],
+      players: [],
+      tronRound: 1,
+      tronHalfSize: 120,
+      tronOriginX: 0,
+      tronOriginZ: 0,
+      tronPlayers: [
+        { userId: 'tu_0', nickname: 'P0', color: 'blue', slot: 0, x: 0, z: 0, dir: 0, alive: true, score: 0, crashedAt: null, roundWins: 0, segments: [], updatedAt: 1 },
+        { userId: 'tu_1', nickname: 'P1', color: 'red', slot: 1, x: 10, z: 0, dir: 2, alive: true, score: 0, crashedAt: null, roundWins: 0, segments: [], updatedAt: 1 },
+      ],
+      updatedAt: 1,
+    });
+
+    // Primeiro tick com rastro ativo (seg0)
+    await doInstance.webSocketMessage(
+      ws0 as never,
+      JSON.stringify({ t: 'tm', x: 0, z: -10, dir: 0, alive: true, trailActive: true, baseSegIdx: 0, newSegs: [{ x1: 0, z1: 0, x2: 0, z2: -10 }], round: 1, matchGen: 1 }),
+    );
+    // Jogador vira: envia baseSegIdx=0 com [seg0 finalizado, seg1 novo]
+    await doInstance.webSocketMessage(
+      ws0 as never,
+      JSON.stringify({
+        t: 'tm',
+        x: 5,
+        z: -12,
+        dir: 1,
+        alive: true,
+        trailActive: true,
+        baseSegIdx: 0,
+        newSegs: [
+          { x1: 0, z1: 0, x2: 0, z2: -12 },
+          { x1: 0, z1: -12, x2: 5, z2: -12 },
+        ],
+        round: 1,
+        matchGen: 1,
+      }),
+    );
+
+    const tdList = ws1.sent.map((m) => JSON.parse(m)).filter((m) => m.t === 'td');
+    expect(tdList).toHaveLength(2);
+    expect(tdList[1]!.baseSegIdx).toBe(0);
+    expect(tdList[1]!.newSegs).toHaveLength(2);
+    expect(tdList[1]!.newSegs[0]).toEqual({ x1: 0, z1: 0, x2: 0, z2: -12 });
+    expect(tdList[1]!.newSegs[1]).toEqual({ x1: 0, z1: -12, x2: 5, z2: -12 });
+  });
 });

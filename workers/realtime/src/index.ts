@@ -560,7 +560,7 @@ export class GameRoomDO {
         // Anexa segmentos incrementais com deduplicação por baseSegIdx
         const baseIdx = typeof msg.baseSegIdx === 'number' ? Math.max(0, Math.floor(msg.baseSegIdx)) : tMe.segments.length;
         const incomingSegs = Array.isArray(msg.newSegs) ? (msg.newSegs as TronSegment[]) : [];
-        const acceptedNew: TronSegment[] = [];
+        const cleanIncoming: TronSegment[] = [];
         for (let i = 0; i < incomingSegs.length; i++) {
           const idx = baseIdx + i;
           const s = incomingSegs[i]!;
@@ -570,11 +570,11 @@ export class GameRoomDO {
             x2: round2(s.x2),
             z2: round2(s.z2),
           };
+          cleanIncoming.push(clean);
           if (idx < tMe.segments.length) {
             tMe.segments[idx] = clean;
           } else {
             tMe.segments.push(clean);
-            acceptedNew.push(clean);
           }
         }
         if (tMe.segments.length > 0 && msg.trailActive !== false) {
@@ -603,7 +603,7 @@ export class GameRoomDO {
             alive: tMe.alive,
             crashedAt: tMe.crashedAt,
             baseSegIdx: baseIdx,
-            newSegs: acceptedNew.length > 0 ? acceptedNew : incomingSegs.slice(-1),
+            newSegs: cleanIncoming,
             trailActive: msg.trailActive !== false,
           }),
           serverCrash ? undefined : playerId,
