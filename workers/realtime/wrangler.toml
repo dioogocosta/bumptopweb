@@ -1,0 +1,12 @@
+name = "bumptop-realtime"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+# SQLite-backed Durable Objects (100% compatível com Cloudflare Workers Free)
+[[durable_objects.bindings]]
+name = "GAME_ROOMS"
+class_name = "GameRoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoomDO"]

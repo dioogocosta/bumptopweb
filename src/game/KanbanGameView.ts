@@ -13,6 +13,7 @@ import {
   type LegoRig,
 } from './kanbanCharacters';
 import {
+  getTabClientId,
   KanbanVoiceManager,
   leaveKanbanRoom,
   restartKanbanRoom,
@@ -24,6 +25,8 @@ import {
   type KanbanOnlineRoom,
   type KanbanStanding,
 } from './kanbanMultiplayer';
+import { InterpolationBuffer, RealtimeRoomClient } from './realtimeClient';
+import { RealtimeDiagnosticsPanel } from './realtimeDiagnostics';
 import type { TronAuthHeaders } from './tronMultiplayer';
 
 export type KanbanStatusKey = 'backlog' | 'executing' | 'blocked' | 'done';
@@ -281,6 +284,8 @@ export class KanbanGameView {
   private lastAppliedSyncSeq = 0;
   private leftRoomSent = false;
   private voiceMgr: KanbanVoiceManager | null = null;
+  private realtime: RealtimeRoomClient | null = null;
+  private diagnostics: RealtimeDiagnosticsPanel | null = null;
   private remotePlayers = new Map<
     string,
     {
@@ -288,6 +293,7 @@ export class KanbanGameView {
       nameMesh: THREE.Mesh;
       speakingMesh: THREE.Mesh;
       nickname: string;
+      interp: InterpolationBuffer;
       targetX: number;
       targetZ: number;
       targetYaw: number;
@@ -377,6 +383,9 @@ export class KanbanGameView {
 
     if (this.onlineRoom) {
       this.setupVoiceManager();
+      this.setupRealtimeClient();
+      this.diagnostics = new RealtimeDiagnosticsPanel(this.hudEl);
+      this.diagnostics.setPositionForMobile(typeof window !== 'undefined' && window.innerWidth < 768);
       this.applyOnlineRoomState(this.onlineRoom);
     }
 
@@ -642,7 +651,11 @@ export class KanbanGameView {
     this.voiceMgr = new KanbanVoiceManager({
       onChunkReady: (dataUrl) => {
         if (!this.onlineRoom || !this.onlineRoom.voiceEnabled || !getKanbanVoiceEnabled()) return;
-        void sendKanbanVoiceChunk(this.onlineRoom.code, dataUrl, this.onlineAuth);
+        if (this.realtime?.isWsOpen()) {
+          this.realtime.sendAction('v', { dataUrl });
+        } else {
+          void sendKanbanVoiceChunk(this.onlineRoom.code, dataUrl, this.onlineAuth);
+        }
       },
       onTalkingChange: (talking) => {
         if (!this.micBtn) return;
@@ -655,6 +668,75 @@ export class KanbanGameView {
         this.showToast(msg, 'err');
       },
     });
+  }
+
+  private setupRealtimeClient(): void {
+    if (!this.onlineRoom || this.realtime) return;
+    const room = this.onlineRoom;
+    const me = room.players.find((p) => p.userId === room.myUserId);
+    const hostPlayer = room.players[0];
+    this.realtime = new RealtimeRoomClient({
+      game: 'kanban',
+      code: room.code,
+      clientId: getTabClientId(),
+      userId: room.myUserId,
+      nickname: me?.nickname ?? 'Jogador',
+      charId: this.characterDef.id,
+      voiceEnabled: room.voiceEnabled,
+      hostUserId: room.isHost ? room.myUserId : hostPlayer?.userId,
+      taigaToken: this.onlineAuth?.taigaToken ?? null,
+      onSnapshot: (srvRoom) => {
+        if (this.disposed) return;
+        this.applyOnlineRoomState(srvRoom as unknown as KanbanOnlineRoom);
+      },
+      onDelta: (delta) => {
+        if (this.disposed || !this.onlineRoom) return;
+        const uid = String(delta.uid || '');
+        if (!uid || uid === this.onlineRoom.myUserId) return;
+        const rp = this.remotePlayers.get(uid);
+        const srvTs = Number(delta.s || this.realtime?.getServerNow() || Date.now());
+        if (rp) {
+          const nx = typeof delta.x === 'number' ? delta.x : rp.targetX;
+          const nz = typeof delta.z === 'number' ? delta.z : rp.targetZ;
+          const nyaw = typeof delta.yaw === 'number' ? delta.yaw : rp.targetYaw;
+          rp.targetX = nx;
+          rp.targetZ = nz;
+          rp.targetYaw = nyaw;
+          rp.interp.push({ ts: srvTs, x: nx, z: nz, yaw: nyaw });
+          const nextCarry = delta.carry === null ? null : typeof delta.carry === 'string' ? delta.carry : rp.carryingCardId;
+          if (rp.carryingCardId && rp.carryingCardId !== nextCarry) {
+            const prevCard = this.cards.find((c) => c.id === rp.carryingCardId);
+            if (prevCard && !prevCard.placed && this.carriedCard?.id !== prevCard.id && this.draggedCard?.id !== prevCard.id) {
+              prevCard.x = prevCard.homeX;
+              prevCard.z = prevCard.homeZ;
+            }
+          }
+          rp.carryingCardId = nextCarry;
+          const voiceAllowed = getKanbanVoiceEnabled() && this.onlineRoom.voiceEnabled;
+          const spkUntil = Number(delta.spk || 0);
+          rp.speakingMesh.visible = voiceAllowed && spkUntil > srvTs;
+        }
+      },
+      onVoice: (chunk) => {
+        if (this.disposed || !this.onlineRoom) return;
+        const voiceAllowed = getKanbanVoiceEnabled() && this.onlineRoom.voiceEnabled;
+        this.voiceMgr?.playIncomingChunks([chunk], voiceAllowed);
+      },
+      onModeChange: (mode) => {
+        if (mode === 'websocket' && this.onlineRoom?.isHost && this.realtime?.isWsOpen()) {
+          // Garante que o DO tenha os cards exatos da sala criada
+          this.realtime.sendAction('seed', {
+            cards: this.cards.map((c) => ({
+              id: c.id,
+              refTag: c.refTag,
+              title: c.title,
+              targetStatus: c.targetStatus,
+            })),
+          });
+        }
+      },
+    });
+    this.realtime.connect();
   }
 
   private makeNameplateMesh(text: string, color = '#38bdf8'): THREE.Mesh {
@@ -793,6 +875,7 @@ export class KanbanGameView {
           nameMesh,
           speakingMesh,
           nickname: p.nickname,
+          interp: new InterpolationBuffer(70),
           targetX: p.x,
           targetZ: p.z,
           targetYaw: p.yaw,
@@ -803,12 +886,14 @@ export class KanbanGameView {
           carryingCardId: p.carryingCardId,
           walkPhase: 0,
         };
+        rp.interp.push({ ts: nowRef, x: p.x, z: p.z, yaw: p.yaw });
         this.remotePlayers.set(p.userId, rp);
       } else {
         rp.nickname = p.nickname;
         rp.targetX = p.x;
         rp.targetZ = p.z;
         rp.targetYaw = p.yaw;
+        rp.interp.push({ ts: nowRef, x: p.x, z: p.z, yaw: p.yaw });
         // Se o jogador remoto soltou um card sem colocá-lo na raia, devolve o card para casa
         if (rp.carryingCardId && rp.carryingCardId !== p.carryingCardId) {
           const prevCard = this.cards.find((c) => c.id === rp!.carryingCardId);
@@ -1044,13 +1129,18 @@ export class KanbanGameView {
         'padding:6px 10px;border-radius:8px;border:1px solid rgba(56,189,248,0.5);background:rgba(14,165,233,0.18);color:#bae6fd;font-size:12px;font-weight:600;cursor:pointer;';
       voiceBtn.onclick = () => {
         if (!this.onlineRoom) return;
-        void toggleKanbanRoomVoice(
-          this.onlineRoom.code,
-          !this.onlineRoom.voiceEnabled,
-          this.onlineAuth,
-        ).then((r) => {
-          if (r) this.applyOnlineRoomState(r);
-        });
+        const nextVoice = !this.onlineRoom.voiceEnabled;
+        if (this.realtime?.isWsOpen()) {
+          this.realtime.sendAction('toggle_voice', { voiceEnabled: nextVoice });
+        } else {
+          void toggleKanbanRoomVoice(
+            this.onlineRoom.code,
+            nextVoice,
+            this.onlineAuth,
+          ).then((r) => {
+            if (r) this.applyOnlineRoomState(r);
+          });
+        }
       };
       this.lobbyVoiceBtn = voiceBtn;
 
@@ -1061,9 +1151,20 @@ export class KanbanGameView {
         'padding:7px 14px;border-radius:8px;border:none;background:#22c55e;color:#052e16;font-size:13px;font-weight:800;cursor:pointer;';
       startBtn.onclick = () => {
         if (!this.onlineRoom) return;
-        void startKanbanRoom(this.onlineRoom.code, this.onlineAuth).then((r) => {
-          if (r) this.applyOnlineRoomState(r);
-        });
+        if (this.realtime?.isWsOpen()) {
+          this.realtime.sendAction('start', {
+            cards: this.cards.map((c) => ({
+              id: c.id,
+              refTag: c.refTag,
+              title: c.title,
+              targetStatus: c.targetStatus,
+            })),
+          });
+        } else {
+          void startKanbanRoom(this.onlineRoom.code, this.onlineAuth).then((r) => {
+            if (r) this.applyOnlineRoomState(r);
+          });
+        }
       };
       this.lobbyStartBtn = startBtn;
 
@@ -1310,6 +1411,9 @@ export class KanbanGameView {
         void this.voiceMgr?.startTalking();
       }
     }
+    if (e.code === 'F9' && !e.repeat) {
+      this.diagnostics?.toggle();
+    }
     this.keys.add(e.code);
     this.keys.add(e.key.toLowerCase());
     if (e.key === 'Escape') {
@@ -1326,11 +1430,34 @@ export class KanbanGameView {
 
   private flushSync(placeCard?: { cardId: string; laneKey: KanbanStatusKey }): void {
     if (!this.onlineRoom || this.disposed) return;
+
+    // Caminho prioritário: WebSocket (Durable Object) em tempo real
+    if (this.realtime?.isWsOpen()) {
+      if (placeCard) {
+        this.realtime.sendAction('place', {
+          cardId: placeCard.cardId,
+          laneKey: placeCard.laneKey,
+        });
+      } else {
+        this.realtime.sendMoveDelta({
+          x: this.playerX,
+          z: this.playerZ,
+          yaw: this.playerYaw,
+          carryingCardId: this.carriedCard?.id ?? this.draggedCard?.id ?? null,
+          characterId: this.characterDef.id,
+          speaking: this.voiceMgr?.isTalking(),
+        });
+      }
+      return;
+    }
+
+    // Fallback HTTP (/api/kanban-room) preservado integralmente
     if (!placeCard && this.syncInFlight) return;
     const seq = ++this.syncSeq;
+    const t0 = performance.now();
     this.syncTimer = 0;
     this.syncInFlight = true;
-    void syncKanbanRoom({
+    const payload = {
       code: this.onlineRoom.code,
       matchGen: this.matchGen,
       characterId: this.characterDef.id,
@@ -1342,8 +1469,12 @@ export class KanbanGameView {
       sinceVoice: this.voiceMgr?.getLastVoiceTs() ?? 0,
       placeCard,
       auth: this.onlineAuth,
-    })
+    };
+    void syncKanbanRoom(payload)
       .then((r) => {
+        const rtt = performance.now() - t0;
+        const rxLen = r ? JSON.stringify(r).length : 0;
+        this.realtime?.recordHttpTraffic(240, rxLen, rtt);
         if (r && !this.disposed && seq >= this.lastAppliedSyncSeq) {
           this.lastAppliedSyncSeq = seq;
           this.applyOnlineRoomState(r);
@@ -1855,9 +1986,13 @@ export class KanbanGameView {
       closePicker();
       this.switchCharacter(chosenId);
       if (this.onlineRoom) {
-        void restartKanbanRoom(this.onlineRoom.code, chosenId, this.onlineAuth).then((r) => {
-          if (r) this.applyOnlineRoomState(r);
-        });
+        if (this.realtime?.isWsOpen()) {
+          this.realtime.sendAction('restart', { charId: chosenId });
+        } else {
+          void restartKanbanRoom(this.onlineRoom.code, chosenId, this.onlineAuth).then((r) => {
+            if (r) this.applyOnlineRoomState(r);
+          });
+        }
       } else {
         this.resetGame();
       }
@@ -2062,20 +2197,25 @@ export class KanbanGameView {
     }
 
     // Interpolate remote players (multiplayer) + posição dos cards carregados por eles
+    const srvNow = this.realtime?.isWsOpen() ? this.realtime.getServerNow() : Date.now();
     for (const rp of this.remotePlayers.values()) {
-      const dx = rp.targetX - rp.x;
-      const dz = rp.targetZ - rp.z;
+      const sampled = this.realtime?.isWsOpen() ? rp.interp.sample(srvNow) : null;
+      const goalX = sampled ? sampled.x : rp.targetX;
+      const goalZ = sampled ? sampled.z : rp.targetZ;
+      const goalYaw = sampled ? sampled.yaw : rp.targetYaw;
+      const dx = goalX - rp.x;
+      const dz = goalZ - rp.z;
       const dist = Math.hypot(dx, dz);
-      const alpha = Math.min(1, dt * 14);
+      const alpha = Math.min(1, dt * (this.realtime?.isWsOpen() ? 24 : 14));
       rp.x += dx * alpha;
       rp.z += dz * alpha;
-      let dYaw = rp.targetYaw - rp.yaw;
+      let dYaw = goalYaw - rp.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       rp.yaw += dYaw * alpha;
       rp.rig.root.position.set(rp.x, 0, rp.z);
       rp.rig.root.rotation.y = rp.yaw;
-      if (dist > 0.04) {
+      if (dist > 0.03) {
         rp.walkPhase += dt * 10;
       } else {
         rp.walkPhase *= 0.82;
@@ -2098,12 +2238,22 @@ export class KanbanGameView {
       }
     }
 
-    // Periodic multiplayer sync (80ms durante partida, 220ms no lobby)
-    if (this.onlineRoom && !this.syncInFlight) {
+    // Periodic multiplayer sync (WS: 30 Hz delta se moveu; HTTP fallback: 80ms partida / 220ms lobby)
+    if (this.onlineRoom) {
       this.syncTimer += dt;
-      const interval = this.onlineRoom.status === 'playing' ? 0.08 : 0.22;
-      if (this.syncTimer >= interval) {
-        this.flushSync();
+      if (this.realtime?.isWsOpen()) {
+        if (this.syncTimer >= 0.033) {
+          this.syncTimer = 0;
+          this.flushSync();
+        }
+      } else if (!this.syncInFlight) {
+        const interval = this.onlineRoom.status === 'playing' ? 0.08 : 0.22;
+        if (this.syncTimer >= interval) {
+          this.flushSync();
+        }
+      }
+      if (this.diagnostics && this.realtime) {
+        this.diagnostics.tickFrame(now, this.realtime.getMetrics(), this.onlineRoom.players.length);
       }
     }
 
@@ -2127,6 +2277,10 @@ export class KanbanGameView {
     }
     this.voiceMgr?.dispose();
     this.voiceMgr = null;
+    this.realtime?.dispose();
+    this.realtime = null;
+    this.diagnostics?.dispose();
+    this.diagnostics = null;
     this.hudEl.remove();
     this.scene.remove(this.gameGroup);
     this.host.renderer.setCameraOverride(null);

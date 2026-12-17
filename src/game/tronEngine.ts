@@ -311,6 +311,58 @@ export class TronEngine {
       .map((s) => ({ x1: s.x1, z1: s.z1, x2: s.x2, z2: s.z2 }));
   }
 
+  /** Aplica apenas segmentos incrementais recebidos via WebSocket (sem retransmitir tudo). */
+  applyIncrementalRemoteSegments(
+    id: string,
+    baseSegIdx: number,
+    newSegs: Array<{ x1: number; z1: number; x2: number; z2: number }>,
+    x: number,
+    z: number,
+    dir: Direction,
+    alive: boolean,
+    trailActive: boolean,
+  ): void {
+    const c = this.cycles.find((item) => item.id === id);
+    if (!c) return;
+    if (!c.isPlayer) {
+      c.x = x;
+      c.z = z;
+      c.dir = dir;
+    }
+    c.alive = alive;
+    if (c.isPlayer) return;
+
+    const existing = this.segments.filter((s) => s.ownerId === id);
+    for (let i = 0; i < newSegs.length; i++) {
+      const idx = baseSegIdx + i;
+      const src = newSegs[i]!;
+      if (idx < existing.length) {
+        const dst = existing[idx]!;
+        dst.x1 = src.x1;
+        dst.z1 = src.z1;
+        dst.x2 = src.x2;
+        dst.z2 = src.z2;
+      } else {
+        this.segments.push({
+          id: this.nextSegId++,
+          ownerId: id,
+          color: c.color,
+          x1: src.x1,
+          z1: src.z1,
+          x2: src.x2,
+          z2: src.z2,
+        });
+      }
+    }
+    if (alive && trailActive && existing.length + newSegs.length > 0) {
+      const last = [...this.segments].reverse().find((s) => s.ownerId === id);
+      if (last) {
+        last.x2 = c.x;
+        last.z2 = c.z;
+      }
+    }
+  }
+
   getPlayer2(): CycleState | undefined {
     return this.cycles.find((c) => c.id === 'player2');
   }

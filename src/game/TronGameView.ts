@@ -23,6 +23,9 @@ import {
   type TronOnlineRoom,
   type TronStanding,
 } from './tronMultiplayer';
+import { getTabClientId } from './kanbanMultiplayer';
+import { InterpolationBuffer, RealtimeRoomClient } from './realtimeClient';
+import { RealtimeDiagnosticsPanel } from './realtimeDiagnostics';
 
 const COLOR_HEX: Record<BikeColor, number> = {
   blue: 0x00d2ff,
@@ -114,6 +117,10 @@ export class TronGameView {
   private onlineFinished = false;
   private onlineRound = 1;
   private onlineMatchGen = 1;
+  private realtime: RealtimeRoomClient | null = null;
+  private diagnostics: RealtimeDiagnosticsPanel | null = null;
+  private remoteInterps = new Map<string, InterpolationBuffer>();
+  private sentSegCount = 0;
   private maxLevelReached = 1;
 
   private camPos = new THREE.Vector3();
@@ -211,6 +218,11 @@ export class TronGameView {
     this.snapCameraToPlayer();
 
     host.parent.appendChild(this.container);
+
+    if (host.mode === 'online' && host.onlineOpts) {
+      this.setupRealtimeClient(originX, originZ, halfSize);
+      this.diagnostics = new RealtimeDiagnosticsPanel(this.container);
+    }
 
     this.onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
     window.addEventListener('keydown', this.onKeyDownBound);
@@ -665,6 +677,9 @@ export class TronGameView {
     const active = this.engine.toggleTrail(target);
     this.playSynthTone(active ? 760 : 320, 0.07, 'triangle');
     this.syncTrailButtons();
+    if (this.engine.mode === 'online' && this.realtime?.isWsOpen()) {
+      this.sendTronWsMove();
+    }
   }
 
   private syncTrailButtons(): void {
@@ -693,9 +708,13 @@ export class TronGameView {
       if (vis) {
         vis.bank = side === 'left' ? 0.36 : -0.36;
       }
-      if (this.engine.mode === 'online' && !this.onlineFinished && !this.onlineSyncInFlight) {
-        this.onlineSyncTimer = 0;
-        void this.pollOnlineSync();
+      if (this.engine.mode === 'online' && !this.onlineFinished) {
+        if (this.realtime?.isWsOpen()) {
+          this.sendTronWsMove();
+        } else if (!this.onlineSyncInFlight) {
+          this.onlineSyncTimer = 0;
+          void this.pollOnlineSync();
+        }
       }
     }
   }
@@ -724,6 +743,8 @@ export class TronGameView {
     this.onlineRound = round;
     this.onlineMatchGen = matchGen;
     this.onlineFinished = false;
+    this.sentSegCount = 0;
+    for (const buf of this.remoteInterps.values()) buf.clear();
     this.clearArenaVisuals();
     this.engine.resetRound();
     this.syncVisualsFromEngine();
@@ -738,6 +759,11 @@ export class TronGameView {
 
   private advanceOrRetry(): void {
     if (this.engine.mode === 'online' && this.onlineOpts) {
+      if (this.realtime?.isWsOpen()) {
+        this.nextBtn.disabled = true;
+        this.realtime.sendAction('trestart', {});
+        return;
+      }
       this.nextBtn.disabled = true;
       void restartTronRoom(this.onlineOpts.room.code, this.onlineOpts.auth).then((room) => {
         this.nextBtn.disabled = false;
@@ -860,6 +886,10 @@ export class TronGameView {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    if (e.code === 'F9' && !e.repeat) {
+      this.diagnostics?.toggle();
+      return;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       this.exit();
@@ -1028,9 +1058,13 @@ export class TronGameView {
         if (ev.type === 'crash') {
           this.spawnExplosion(ev.x, ev.z, ev.color);
           this.updateHud();
-          if (this.engine.mode === 'online' && !this.onlineSyncInFlight) {
-            this.onlineSyncTimer = 0;
-            void this.pollOnlineSync();
+          if (this.engine.mode === 'online') {
+            if (this.realtime?.isWsOpen()) {
+              this.sendTronWsMove();
+            } else if (!this.onlineSyncInFlight) {
+              this.onlineSyncTimer = 0;
+              void this.pollOnlineSync();
+            }
           }
         }
       }
@@ -1049,13 +1083,34 @@ export class TronGameView {
       }
     }
 
-    // Sincroniza estado multiplayer online (~65ms durante o jogo, ~1s aguardando recomeço)
+    // Sincroniza estado multiplayer online (WS: 30 Hz incremental; HTTP fallback: 50ms)
     if (this.engine.mode === 'online' && this.onlineOpts) {
       this.onlineSyncTimer += dt;
-      const interval = this.onlineFinished ? 1.0 : 0.05;
-      if (this.onlineSyncTimer >= interval && !this.onlineSyncInFlight) {
-        this.onlineSyncTimer = 0;
-        void this.pollOnlineSync();
+      if (this.realtime?.isWsOpen()) {
+        if (!this.onlineFinished && this.onlineSyncTimer >= 0.033) {
+          this.onlineSyncTimer = 0;
+          this.sendTronWsMove();
+        }
+        // Aplica interpolação temporal suave (60 FPS) para motos remotas
+        const srvNow = this.realtime.getServerNow();
+        for (const [uid, buf] of this.remoteInterps.entries()) {
+          const c = this.engine.cycles.find((x) => x.id === uid);
+          if (!c || !c.alive || c.isPlayer) continue;
+          const sampled = buf.sample(srvNow);
+          if (sampled) {
+            c.x += (sampled.x - c.x) * Math.min(1, dt * 24);
+            c.z += (sampled.z - c.z) * Math.min(1, dt * 24);
+          }
+        }
+      } else {
+        const interval = this.onlineFinished ? 1.0 : 0.05;
+        if (this.onlineSyncTimer >= interval && !this.onlineSyncInFlight) {
+          this.onlineSyncTimer = 0;
+          void this.pollOnlineSync();
+        }
+      }
+      if (this.diagnostics && this.realtime) {
+        this.diagnostics.tickFrame(now, this.realtime.getMetrics(), this.onlineOpts.room.players.length);
       }
     }
 
@@ -1174,11 +1229,136 @@ export class TronGameView {
     this.statusOverlay.style.display = 'flex';
   }
 
+  private setupRealtimeClient(originX: number, originZ: number, halfSize: number): void {
+    if (!this.onlineOpts || this.realtime) return;
+    const room = this.onlineOpts.room;
+    const me = room.players.find((p) => p.userId === room.myUserId);
+    const hostPlayer = room.players[0];
+    this.realtime = new RealtimeRoomClient({
+      game: 'tron',
+      code: room.code,
+      clientId: getTabClientId(),
+      userId: room.myUserId,
+      nickname: me?.nickname ?? 'Piloto',
+      hostUserId: room.isHost ? room.myUserId : hostPlayer?.userId,
+      taigaToken: this.onlineOpts.auth?.taigaToken ?? null,
+      onSnapshot: (srvRaw) => {
+        if (this.disposed || !this.onlineOpts) return;
+        const srvRoom = srvRaw as unknown as TronOnlineRoom;
+        this.applyOnlineRoomSnapshot(srvRoom);
+      },
+      onDelta: (delta) => {
+        if (this.disposed || !this.onlineOpts) return;
+        const uid = String(delta.uid || '');
+        if (!uid) return;
+        const prevAlive = this.engine.cycles.find((c) => c.id === uid)?.alive;
+        const x = Number(delta.x ?? 0);
+        const z = Number(delta.z ?? 0);
+        const dir = Number(delta.dir ?? 0) as 0 | 1 | 2 | 3;
+        const alive = delta.alive !== false;
+        const baseSegIdx = Number(delta.baseSegIdx ?? 0);
+        const newSegs = Array.isArray(delta.newSegs)
+          ? (delta.newSegs as Array<{ x1: number; z1: number; x2: number; z2: number }>)
+          : [];
+        const trailActive = delta.trailActive !== false;
+        this.engine.applyIncrementalRemoteSegments(uid, baseSegIdx, newSegs, x, z, dir, alive, trailActive);
+        if (uid !== this.onlineOpts.room.myUserId) {
+          let buf = this.remoteInterps.get(uid);
+          if (!buf) {
+            buf = new InterpolationBuffer(70);
+            this.remoteInterps.set(uid, buf);
+          }
+          const srvTs = Number(delta.s || this.realtime?.getServerNow() || Date.now());
+          buf.push({ ts: srvTs, x, z, yaw: dirToYaw(dir) });
+        }
+        if (prevAlive && !alive) {
+          const cyc = this.engine.cycles.find((c) => c.id === uid);
+          if (cyc) this.spawnExplosion(x, z, cyc.color);
+          this.updateHud();
+        }
+      },
+      onModeChange: (mode) => {
+        if (mode === 'websocket' && this.onlineOpts?.room.isHost && this.realtime?.isWsOpen()) {
+          this.realtime.sendAction('tseed', {
+            halfSize,
+            originX,
+            originZ,
+            players: this.onlineOpts.room.players.map((p) => ({ userId: p.userId, color: p.color })),
+          });
+        }
+      },
+    });
+    this.realtime.connect();
+  }
+
+  private sendTronWsMove(): void {
+    if (!this.realtime?.isWsOpen() || this.disposed) return;
+    const me = this.engine.getPlayer();
+    if (!me) return;
+    const allSegs = this.engine.getLocalPlayerSegments();
+    const baseSegIdx = Math.max(0, Math.min(this.sentSegCount, allSegs.length - 1));
+    const newSegs = allSegs.slice(baseSegIdx);
+    this.sentSegCount = Math.max(0, allSegs.length - 1);
+    this.realtime.sendTronMove({
+      x: me.x,
+      z: me.z,
+      dir: me.dir,
+      alive: me.alive,
+      score: this.engine.score,
+      trailActive: me.trailActive,
+      baseSegIdx,
+      newSegs,
+      round: this.onlineRound,
+      matchGen: this.onlineMatchGen,
+    });
+  }
+
+  private applyOnlineRoomSnapshot(room: TronOnlineRoom): void {
+    if (!this.onlineOpts) return;
+    this.onlineOpts.room = room;
+    const srvRound = room.round ?? 1;
+    const srvGen = room.matchGen ?? 1;
+    if (room.status === 'playing' && (srvGen > this.onlineMatchGen || srvRound > this.onlineRound)) {
+      if (srvGen > this.onlineMatchGen) this.engine.score = 0;
+      this.startOnlineRound(srvRound, srvGen);
+      return;
+    }
+    if (this.onlineFinished) return;
+    for (const p of room.players) {
+      if (p.userId !== room.myUserId) {
+        const prevAlive = this.engine.cycles.find((c) => c.id === p.userId)?.alive;
+        this.engine.applyRemotePlayerState(p.userId, {
+          x: p.x,
+          z: p.z,
+          dir: p.dir as 0 | 1 | 2 | 3,
+          alive: p.alive,
+          segments: p.segments,
+          ageMs: room.serverNow ? Math.max(0, room.serverNow - p.updatedAt) : 0,
+        });
+        let buf = this.remoteInterps.get(p.userId);
+        if (!buf) {
+          buf = new InterpolationBuffer(70);
+          this.remoteInterps.set(p.userId, buf);
+        }
+        buf.push({ ts: room.serverNow ?? Date.now(), x: p.x, z: p.z, yaw: dirToYaw(p.dir as 0 | 1 | 2 | 3) });
+        if (prevAlive && !p.alive) {
+          this.spawnExplosion(p.x, p.z, p.color);
+        }
+      }
+    }
+    this.updateHud();
+    if (room.status === 'finished' && !this.onlineFinished) {
+      this.onlineFinished = true;
+      this.showOnlineEndOverlay(room.code, room.standings);
+    }
+  }
+
   private async pollOnlineSync(): Promise<void> {
     if (!this.onlineOpts || this.onlineSyncInFlight || this.disposed) return;
     const me = this.engine.getPlayer();
     if (!me) return;
     this.onlineSyncInFlight = true;
+    const t0 = performance.now();
     try {
       const room = this.onlineFinished
         ? await fetchTronRoom(this.onlineOpts.room.code, this.onlineOpts.auth)
@@ -1194,37 +1374,11 @@ export class TronGameView {
             matchGen: this.onlineMatchGen,
             auth: this.onlineOpts.auth,
           });
+      const rtt = performance.now() - t0;
+      const rxLen = room ? JSON.stringify(room).length : 0;
+      this.realtime?.recordHttpTraffic(280, rxLen, rtt);
       if (!room || this.disposed) return;
-      this.onlineOpts.room = room;
-      const srvRound = room.round ?? 1;
-      const srvGen = room.matchGen ?? 1;
-      if (room.status === 'playing' && (srvGen > this.onlineMatchGen || srvRound > this.onlineRound)) {
-        if (srvGen > this.onlineMatchGen) this.engine.score = 0;
-        this.startOnlineRound(srvRound, srvGen);
-        return;
-      }
-      if (this.onlineFinished) return;
-      for (const p of room.players) {
-        if (p.userId !== room.myUserId) {
-          const prevAlive = this.engine.cycles.find((c) => c.id === p.userId)?.alive;
-          this.engine.applyRemotePlayerState(p.userId, {
-            x: p.x,
-            z: p.z,
-            dir: p.dir as 0 | 1 | 2 | 3,
-            alive: p.alive,
-            segments: p.segments,
-            ageMs: room.serverNow ? Math.max(0, room.serverNow - p.updatedAt) : 0,
-          });
-          if (prevAlive && !p.alive) {
-            this.spawnExplosion(p.x, p.z, p.color);
-          }
-        }
-      }
-      this.updateHud();
-      if (room.status === 'finished' && !this.onlineFinished) {
-        this.onlineFinished = true;
-        this.showOnlineEndOverlay(room.code, room.standings);
-      }
+      this.applyOnlineRoomSnapshot(room);
     } finally {
       this.onlineSyncInFlight = false;
     }
@@ -1321,6 +1475,10 @@ export class TronGameView {
       this.bgmAudio = null;
     }
     window.removeEventListener('keydown', this.onKeyDownBound);
+    this.realtime?.dispose();
+    this.realtime = null;
+    this.diagnostics?.dispose();
+    this.diagnostics = null;
     this.clearArenaVisuals();
     for (const m of this.trailMatCache.values()) m.dispose();
     this.trailMatCache.clear();

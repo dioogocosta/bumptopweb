@@ -82,7 +82,7 @@ const DEFAULT_CARDS: Array<{ id: string; refTag: string; title: string; targetSt
 ];
 
 let memClientId: string | null = null;
-function getTabClientId(): string {
+export function getTabClientId(): string {
   if (memClientId) return memClientId;
   try {
     const key = 'bumptop.kanban.tabClientId';
