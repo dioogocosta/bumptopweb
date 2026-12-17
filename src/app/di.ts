@@ -2322,22 +2322,35 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
     void openSprintSelector(id);
   });
 
-  // TRON Light Cycles â€” Modo Game (imersivo no ambiente 3D do BumpTop + Ranking/Nickname para logados)
+  // TRON Light Cycles — Modo Game (imersivo no ambiente 3D do BumpTop + Ranking/Nickname para logados)
   let activeTronGame: { dispose: () => void } | null = null;
   let launchingTron = false;
+  let openingGameModal = false;
   overlayRoot.addEventListener('gamemode', () => {
-    if (activeTronGame || launchingTron) return;
+    if (activeTronGame || launchingTron || openingGameModal) return;
+    openingGameModal = true;
     void (async () => {
-      const { fetchTronRanking, submitTronScore, getSavedTronNickname } = await import('../game/tronRanking');
-      const {
-        createTronRoom,
-        joinTronRoom,
-        fetchTronRoom,
-        startTronRoom,
-      } = await import('../game/tronMultiplayer');
-      const appSession = auth.current();
-      const taigaToken = getTaigaToken();
-      const taigaMe = taigaToken ? await fetchTaigaMe().catch(() => null) : null;
+      try {
+        const { fetchTronRanking, submitTronScore, getSavedTronNickname } = await import('../game/tronRanking');
+        const {
+          createTronRoom,
+          joinTronRoom,
+          fetchTronRoom,
+          startTronRoom,
+        } = await import('../game/tronMultiplayer');
+        const appSession = auth.current();
+        const taigaToken = getTaigaToken();
+        let cachedMe: TaigaUser | null = null;
+        try {
+          const rawMe = localStorage.getItem('bumptop_taiga_me');
+          if (rawMe) cachedMe = JSON.parse(rawMe) as TaigaUser;
+        } catch {}
+        const taigaMe = taigaToken
+          ? await Promise.race<TaigaUser | null>([
+              fetchTaigaMe().catch(() => cachedMe),
+              new Promise((r) => setTimeout(() => r(cachedMe), 700)),
+            ])
+          : null;
       const isLoggedIn = !!appSession || !!taigaMe;
       const mpAuth = {
         taigaToken,
@@ -2548,6 +2561,7 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
                   })
                   .catch(() => {
                     persistLocked = prevPersistLocked;
+                    overlayRoot.style.display = '';
                   })
                   .finally(() => {
                     launchingTron = false;
@@ -2563,6 +2577,12 @@ export async function createApp(sceneRoot: HTMLElement, overlayRoot: HTMLElement
           },
         },
       );
+      } catch (err) {
+        console.error('Erro ao abrir Modo Game:', err);
+        overlay.toast(t('ui.taiga.httpError'));
+      } finally {
+        openingGameModal = false;
+      }
     })();
   });
 
