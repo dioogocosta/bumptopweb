@@ -376,7 +376,7 @@ export const onRequestPost = async (ctx: FnCtx<EnvLike>): Promise<Response> => {
     }
 
     if (action === 'start' || action === 'restart') {
-      if (action === 'start' && row.host_user_id !== user.userId) return json({ error: 'FORBIDDEN' }, 403);
+      if (row.host_user_id !== user.userId) return json({ error: 'FORBIDDEN' }, 403);
       const nextGen =
         action === 'restart'
           ? players.reduce((m, p) => Math.max(m, p.matchGen ?? 1), 1) + 1

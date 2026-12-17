@@ -186,7 +186,8 @@ function parseUserFromParams(url: URL, request: Request): { playerId: string; ni
     if (!fallbackUid) return null;
     baseId = fallbackUid;
   }
-  const playerId = clientId && !baseId.includes(`:${clientId}`) ? `${baseId}:${clientId}` : baseId;
+  const isTron = url.searchParams.get('game') === 'tron';
+  const playerId = !isTron && clientId && !baseId.includes(`:${clientId}`) ? `${baseId}:${clientId}` : baseId;
   const nickname = (url.searchParams.get('nick') || 'Jogador').trim().replace(/\s+/g, ' ').slice(0, 20) || 'Jogador';
   return { playerId, nickname };
 }

@@ -558,7 +558,7 @@ export class TronGameView {
     actionsRow.appendChild(audioBox);
     this.syncAudioUi();
 
-    if (this.engine.mode !== 'online') {
+    if (this.engine.mode !== 'online' || this.onlineOpts?.room.isHost) {
       const restartBtn = document.createElement('button');
       restartBtn.type = 'button';
       restartBtn.className = 'tron-restart-btn';
@@ -720,7 +720,11 @@ export class TronGameView {
   }
 
   private restartMatch(): void {
-    if (this.engine.mode === 'online') return;
+    if (this.engine.mode === 'online') {
+      if (!this.onlineOpts?.room.isHost) return;
+      this.advanceOrRetry();
+      return;
+    }
     if (this.engine.mode === 'solo') {
       this.engine.level = 1;
       this.engine.score = 0;
@@ -759,9 +763,13 @@ export class TronGameView {
 
   private advanceOrRetry(): void {
     if (this.engine.mode === 'online' && this.onlineOpts) {
+      if (!this.onlineOpts.room.isHost) return;
       if (this.realtime?.isWsOpen()) {
         this.nextBtn.disabled = true;
         this.realtime.sendAction('trestart', {});
+        setTimeout(() => {
+          if (!this.disposed && this.onlineFinished) this.nextBtn.disabled = false;
+        }, 2500);
         return;
       }
       this.nextBtn.disabled = true;
@@ -1431,9 +1439,15 @@ export class TronGameView {
     waLink.textContent = `📲 ${t('ui.tron.shareWhatsApp')}`;
     this.statusRankingEl.appendChild(waLink);
 
-    this.nextBtn.style.display = '';
-    this.nextBtn.disabled = false;
-    this.nextBtn.textContent = `↻ ${t('ui.tron.restartMatch')}`;
+    const isHost = Boolean(this.onlineOpts?.room.isHost);
+    if (isHost) {
+      this.nextBtn.style.display = '';
+      this.nextBtn.disabled = false;
+      this.nextBtn.textContent = `↻ ${t('ui.tron.restartMatch')}`;
+    } else {
+      this.nextBtn.style.display = 'none';
+      this.statusSubEl.textContent = `${t('ui.tron.bestOf3Sub', { code: roomCode })} • Aguardando o anfitrião reiniciar`;
+    }
     this.statusOverlay.style.display = 'flex';
   }
 
